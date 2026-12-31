@@ -1,76 +1,159 @@
+import ctypes
 import os
 from pathlib import Path
 import queue
 import sys
 import threading
+import webbrowser
 import tkinter as tk
 from tkinter import filedialog, ttk, messagebox
+
+try:
+    import win11_style as look
+except ImportError:  # From source it lies in the folder that all tools share.
+    sys.path.append(str(Path(__file__).resolve().parent.parent / "00_shared files"))
+    import win11_style as look
 
 from pipeline import analyze, export, probe, Cancelled
 from detector import detect, LEAD, COURT_LEAD
 from court import choose_court
+import updates
+from version import VERSION
+from rallies import clean_name, clip_names
 from review import review, score_total
+from settings import keep_place, load_settings, save_settings
 
-BG, INK, SOFT, ACCENT = "#f4f7f6", "#122f34", "#51696c", "#006e59"
 
 
 class App:
     def __init__(self, root):
         self.root = root
         root.title("Rally Splitter")
-        root.configure(bg=BG, padx=30, pady=25)
-        root.minsize(600, 470)
-        root.columnconfigure(0, weight=1)
+        try:
+            root.iconbitmap(default=sys.executable if getattr(sys, "frozen", False)
+                            else str(Path(__file__).parent / "packaging" / "RallySplitter.ico"))
+        except tk.TclError:
+            pass
+        scale = look.setup(root)
+        gap = round(8 * scale)
+        page = ttk.Frame(root, padding=gap * 3)
+        page.pack(fill="both", expand=True)
+        page.columnconfigure(0, weight=1)
         self.events = queue.Queue()
         self.busy = self.closing = False
         self.folder = None
         self.stop = threading.Event()
 
-        def label(row, text, size, color=INK, bold=False):
-            item = tk.Label(root, text=text, fg=color, bg=BG, anchor="w",
-                            font=("Segoe UI", size, "bold" if bold else "normal"))
-            item.grid(row=row, column=0, sticky="ew", pady=3)
-            return item
+        ttk.Label(page, text="Rally Splitter", font=look.TITLE).grid(sticky="w")
+        ttk.Label(page, text="Cuts a badminton video into one clip per rally. Clips are saved beside the original.",
+                  foreground=look.MUTED).grid(sticky="w", pady=(0, gap * 2))
 
-        label(0, "BADMINTON    /    TRAINING", 9, ACCENT, True)
-        label(1, "Rally Splitter", 24, bold=True)
-        label(2, "Choose a video to start. Clips are saved beside the original.", 11, SOFT)
-        options = tk.Frame(root, bg=BG)
-        options.grid(row=3, sticky="ew", pady=(16, 3))
-        tk.Label(options, text="Game scores (optional)", font=("Segoe UI", 11, "bold"),
-                 bg=BG, fg=INK).pack(side="left")
-        self.score = ttk.Entry(options, width=24, font=("Segoe UI", 11))
-        self.score.pack(side="right")
-        label(4, "Example  21-18, 19-21, 21-16     |     Leave blank for partial footage.", 10, SOFT)
-        self.check = tk.BooleanVar()
-        self.toggle = tk.Checkbutton(root, variable=self.check, bg=BG, fg=INK,
-            text="Review serves and point endings before export", font=("Segoe UI", 11))
-        self.toggle.grid(row=5, sticky="w", pady=(5, 0))
-        self.pick = tk.BooleanVar(value=True)
-        self.court_box = tk.Checkbutton(root, variable=self.pick, bg=BG, fg=INK,
-            text="Other courts are visible: let me mark mine first", font=("Segoe UI", 11))
-        self.court_box.grid(row=6, sticky="w")
-        self.fast = tk.BooleanVar(value=True)
-        self.fast_box = tk.Checkbutton(root, variable=self.fast, bg=BG, fg=INK,
-            text="Keep original quality (fast). Untick to convert to H.264", font=("Segoe UI", 11))
-        self.fast_box.grid(row=7, sticky="w")
-        self.inputs = [self.score, self.toggle, self.court_box, self.fast_box]
+        def card():
+            box = ttk.Frame(page, style="Card.TFrame", padding=gap * 2)
+            box.grid(sticky="ew", pady=(0, gap))
+            box.columnconfigure(0, weight=1)
+            return box
+
+        def field(box, row, title, **options):
+            ttk.Label(box, text=title, font=look.STRONG).grid(row=row, column=0, sticky="w")
+            note = ttk.Label(box, style="Muted.TLabel")
+            note.grid(row=row + 1, column=0, sticky="w", pady=(0, gap if row == 0 else 0))
+            entry = ttk.Entry(box, width=26, **options)
+            entry.grid(row=row, column=1, rowspan=2, padx=(gap * 3, 0), pady=(0, gap if row == 0 else 0))
+            return entry, note
+
+        names = card()
+        self.name = tk.StringVar(value=clean_name(str(load_settings().get("name", "Rally"))))
+        self.name_box, example = field(names, 0, "Clip name", textvariable=self.name)
+        self.score, note = field(names, 2, "Game scores (optional)")
+        note.config(text="For example 21-18, 19-21. Leave blank for partial footage.")
+        show = lambda *_: example.config(text="Saved as {0}.mp4, {1}.mp4 ...".format(*clip_names(self.name.get(), 2)))
+        self.name.trace_add("write", show)
+        show()
+
+        options = card()
+        self.check, self.pick, self.fast = (tk.BooleanVar(value=True) for _ in range(3))
+        self.inputs = [self.score, self.name_box]
+        for variable, title, detail in (
+                (self.check, "Review before export", "Play, select, correct and name the rallies."),
+                (self.pick, "Mark my court", "For videos that also show other courts."),
+                (self.fast, "Keep original quality", "Fast. Turn off to convert the clips to H.264.")):
+            row = options.grid_size()[1]
+            space = (gap if row else 0, 0)
+            ttk.Label(options, text=title, font=look.STRONG).grid(row=row, column=0, sticky="w", pady=space)
+            ttk.Label(options, text=detail, style="Muted.TLabel").grid(row=row + 1, column=0, sticky="w")
+            switch = ttk.Checkbutton(options, variable=variable, style="Switch.TCheckbutton")
+            switch.grid(row=row, column=1, rowspan=2, sticky="e", pady=space)
+            self.inputs.append(switch)
+
         self.corners = None
-        self.choose = tk.Button(root, text="Choose video and split", command=self.select,
-            font=("Segoe UI", 12, "bold"), bg=ACCENT, fg="white", relief="flat",
-            activebackground=INK, activeforeground="white", pady=10, cursor="hand2")
-        self.choose.grid(row=8, sticky="ew", pady=(19, 12))
-        self.status = label(9, "Ready for MP4 or MOV", 11, bold=True)
-        self.bar = ttk.Progressbar(root)
-        self.bar.grid(row=10, sticky="ew", pady=8)
-        self.open = ttk.Button(root, text="Open clips folder", state="disabled",
+        self.choose = ttk.Button(page, text="Choose video and split", command=self.select, style="Accent.TButton")
+        self.choose.grid(sticky="ew", pady=gap, ipady=gap // 2)
+        self.status = ttk.Label(page, text="Ready for MP4 or MOV")
+        self.status.grid(sticky="ew", pady=(gap, 0))
+        self.bar = ttk.Progressbar(page)
+        self.bar.grid(sticky="ew", pady=gap)
+        foot = ttk.Frame(page)
+        foot.grid(sticky="ew", pady=(gap, 0))
+        self.open = ttk.Button(foot, text="Open clips folder", state="disabled",
                                command=lambda: os.startfile(self.folder))
-        self.open.grid(row=11, sticky="w")
+        self.open.pack(side="left")
+        self.update = None
+        self.renew = ttk.Button(foot, text="Check for updates", command=self.upgrade)
+        self.renew.pack(side="right")
+        ttk.Label(foot, text="Version " + VERSION, style="Muted.TLabel").pack(side="right", padx=gap)
+        root.update_idletasks()
+        root.minsize(page.winfo_reqwidth(), page.winfo_reqheight())
+        keep_place(root, "window")
+        updates.clean()
+        self.search(quiet=True)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(100, self.poll)
 
-    def close(self):
+    def search(self, quiet):
+        """Ask GitHub for a newer version in the background."""
+        def task():
+            try:
+                self.events.put(("update", updates.newer(), quiet))
+            except Exception:
+                self.events.put(("update", False, quiet))
+        threading.Thread(target=task, daemon=True).start()
+
+    def upgrade(self):
         if self.busy:
+            return
+        if not self.update:
+            self.search(quiet=False)
+        elif not updates.installed():
+            webbrowser.open(updates.PAGE)
+        elif messagebox.askokcancel("Rally Splitter", f"Install version {self.update['version']} now?\n\n"
+                                    "Rally Splitter closes and starts again. Your clips and settings are kept."):
+            self.busy = True
+            self.stop.clear()
+            for item in (*self.inputs, self.choose, self.renew):
+                item.config(state="disabled")
+
+            def progress(share):
+                if self.stop.is_set():
+                    raise Cancelled
+                self.events.put(("progress", 100 * share, "Downloading the new version"))
+
+            def task():
+                try:
+                    self.events.put(("setup", updates.download(self.update, progress), None))
+                except Cancelled:
+                    self.events.put(("cancel", None, None))
+                except Exception as exc:
+                    self.events.put(("error", None, f"The update failed. {exc}"))
+            threading.Thread(target=task, daemon=True).start()
+
+    def close(self):
+        review_window = next((w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel)), None)
+        if review_window:  # Its own buttons decide, otherwise the corrections would be lost.
+            review_window.deiconify()
+            review_window.lift()
+            review_window.focus_force()
+        elif self.busy:
             self.closing = True
             self.stop.set()
         else:
@@ -81,16 +164,25 @@ class App:
             self.stop.set()
             self.choose.config(text="Stopping...", state="disabled")
             return
-        path = filedialog.askopenfilename(filetypes=[("Videos", "*.mp4 *.mov *.mkv *.m4v"), ("All files", "*")])
+        last = Path(str(load_settings().get("video", "")))
+        start = {}
+        if last.parent.is_dir() and last.name:
+            start["initialdir"] = str(last.parent)
+            if last.is_file():
+                start["initialfile"] = last.name
+        path = filedialog.askopenfilename(**start, filetypes=[("Videos", "*.mp4 *.mov *.mkv *.m4v"), ("All files", "*")])
         if path:
             self.start(path)
 
     def start(self, path):
+        save_settings(video=str(Path(path).absolute()))
         try:
             self.expected = score_total(self.score.get())
         except ValueError as exc:
             messagebox.showerror("Game scores", str(exc))
             return
+        base = self.name.get()
+        save_settings(name=base)
         check, fast, court = self.check.get(), self.fast.get(), None
         if self.pick.get():
             try:
@@ -102,7 +194,7 @@ class App:
             if court is None:
                 return
             self.corners = court or self.corners
-        for item in self.inputs:
+        for item in (*self.inputs, self.renew):
             item.config(state="disabled")
         self.root.title("Rally Splitter  /  " + Path(path).name)
         self.busy = True
@@ -118,11 +210,16 @@ class App:
                 clips = detect(motion, hits, duration, COURT_LEAD if court else LEAD)
                 if check or (self.expected and self.expected != len(clips)):
                     answer = queue.Queue()
-                    self.events.put(("review", (Path(path), clips, duration), answer))
+                    info = probe(Path(path), self.stop)
+                    self.events.put(("review", (Path(path), clips, info, base), answer))
                     clips = answer.get()
                     if not clips:
                         raise Cancelled
-                folder, clips = export(path, clips, self.stop, report, fast)
+                    names = [name for start, end, name in clips]
+                    clips = [(start, end) for start, end, name in clips]
+                else:
+                    names = clip_names(base, len(clips))
+                folder, clips = export(path, clips, self.stop, report, fast, names)
                 self.events.put(("done", folder, len(clips)))
             except Cancelled:
                 self.events.put(("cancel", None, None))
@@ -137,12 +234,33 @@ class App:
                 self.status.config(text=detail)
                 self.bar["value"] = min(100, value)
                 continue
+            if kind == "update":
+                if value:
+                    self.update = value
+                    self.renew.config(text=f"Update to {value['version']}")
+                elif not detail:
+                    messagebox.showinfo("Rally Splitter", "GitHub cannot be reached. Try again later."
+                                        if value is False else f"Version {VERSION} is the newest version.")
+                continue
+            if kind == "setup" and self.closing:
+                kind = "cancel"
+            if kind == "setup":
+                try:
+                    updates.install(value)
+                    self.root.destroy()
+                    return
+                except OSError as exc:
+                    kind, detail = "error", f"The update failed. {exc}"
             if kind == "review":
                 answer = []
                 try:
                     if not self.stop.is_set():
                         self.status.config(text="Review rally boundaries")
-                        answer = review(self.root, *value, self.expected)
+                        path, clips, info, base = value
+                        answer, base = review(self.root, path, clips, info, self.expected, base)
+                        if answer:
+                            self.name.set(base)
+                            save_settings(name=base)
                 except Exception as exc:
                     messagebox.showerror("Review", str(exc))
                 finally:
@@ -155,6 +273,7 @@ class App:
                 self.root.destroy()
                 return
             self.choose.config(text="Choose video and split", state="normal")
+            self.renew.config(state="normal")
             self.bar["value"] = 0
             if kind == "error":
                 self.status.config(text="Could not finish processing")
@@ -166,13 +285,17 @@ class App:
                 self.open.config(state="normal")
                 self.bar["value"] = 100
                 note = f"  /  {self.expected} points expected" if self.expected else ""
-                self.status.config(text=f"Saved {detail} clips{note} and rallies.csv")
+                self.status.config(text=f"Saved {detail} clips{note}")
             else:
                 self.status.config(text="No sustained movement detected.")
         self.root.after(100, self.poll)
 
 
 if __name__ == "__main__":
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)  # Sharp picture on scaled screens.
+    except (AttributeError, OSError):
+        pass
     window = tk.Tk()
     app = App(window)
     if len(sys.argv) == 2 and Path(sys.argv[1]).is_file():

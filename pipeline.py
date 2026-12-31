@@ -1,6 +1,5 @@
 """Local video processing and export. No GUI dependencies."""
 import array
-import csv
 import math
 import os
 from pathlib import Path
@@ -12,6 +11,7 @@ import tempfile
 from threading import Event
 
 from detector import detect, impacts, FPS, LEAD, COURT_LEAD
+from rallies import clip_names
 
 MASK_W, MASK_H = 256, 144
 
@@ -65,9 +65,11 @@ def probe(source, stop):
     h, m, s = map(float, match.groups())
     video = re.search(r"Stream #0:.*Video: (\w+).*?, (yuv\w+)", text)
     size = re.search(r"Stream #0:.*Video: .*?, (\d{2,5})x(\d{2,5})", text)
+    rate = re.search(r"Stream #0:.*Video: .*?, ([\d.]+) fps", text)
     audio = re.search(r"Stream #0:.*Audio: (\w+)", text)
     return {"duration": h*3600 + m*60 + s,
             "codec": video[1] if video else "", "pixels": video[2] if video else "",
+            "fps": float(rate[1]) if rate else 0,
             "size": tuple(map(int, size.groups())) if size else (0, 0),
             "audio": audio[1] if audio else "", "rotated": "displaymatrix:" in text}
 
@@ -207,11 +209,13 @@ def clip_commands(source, start, end, info, fast):
            "-fps_mode", "vfr", "-enc_time_base", "demux", *sound, *tail]
 
 
-def export(source, clips, stop, report, fast=True):
+def export(source, clips, stop, report, fast=True, names=None):
+    """Save the clips [(start, end)]. names are file names without extension."""
     source = Path(source).resolve()
     if not clips:
         return None, []
     info = probe(source, stop)
+    names = names or clip_names("Rally", len(clips))
     for n in range(1, 10000):
         folder = source.with_name(source.stem + "_rallies" + (f"_{n}" if n > 1 else ""))
         try:
@@ -221,27 +225,22 @@ def export(source, clips, stop, report, fast=True):
             continue
     else:
         raise FileExistsError("Too many existing output folders.")
-    with (folder / "rallies.csv").open("w", newline="", encoding="utf-8-sig") as file:
-        writer = csv.writer(file)
-        writer.writerow(["clip", "start_seconds", "end_seconds", "duration_seconds"])
-        for i, (start, end) in enumerate(clips):
-            report(60 + 40*i/len(clips), f"Saving rally {i+1} of {len(clips)}")
-            target = folder / f"Rally_{i+1:03d}.mp4"
-            temp = target.with_suffix(".partial.mp4")
-            try:
-                commands = list(clip_commands(source, start, end, info, fast))
-                for attempt, command in enumerate(commands, 1):
-                    try:
-                        run(source, [*command, str(temp)], stop)
-                        break
-                    except RuntimeError:
-                        temp.unlink(missing_ok=True)
-                        if attempt == len(commands):
-                            raise
-                temp.rename(target)
-            finally:
-                temp.unlink(missing_ok=True)
-            writer.writerow([target.name, round(start, 3), round(end, 3), round(end-start, 3)])
-            file.flush()
+    for i, (start, end) in enumerate(clips):
+        report(60 + 40*i/len(clips), f"Saving rally {i+1} of {len(clips)}")
+        target = folder / f"{names[i]}.mp4"
+        temp = folder / f"{names[i]}.partial.mp4"
+        try:
+            commands = list(clip_commands(source, start, end, info, fast))
+            for attempt, command in enumerate(commands, 1):
+                try:
+                    run(source, [*command, str(temp)], stop)
+                    break
+                except RuntimeError:
+                    temp.unlink(missing_ok=True)
+                    if attempt == len(commands):
+                        raise
+            temp.rename(target)
+        finally:
+            temp.unlink(missing_ok=True)
     report(100, "Complete")
     return folder, clips

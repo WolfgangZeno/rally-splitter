@@ -1,10 +1,21 @@
 """Optional visual correction of predicted timestamps before rendering."""
 import re
+from pathlib import Path
 import subprocess as sp
+import sys
 import tkinter as tk
-from tkinter import ttk
-from concurrent.futures import ThreadPoolExecutor
+from tkinter import messagebox, ttk
+
+try:
+    import win11_style as look
+except ImportError:  # From source it lies in the folder that all tools share.
+    sys.path.append(str(Path(__file__).resolve().parent.parent / "00_shared files"))
+    import win11_style as look
+
 from pipeline import binary
+from player import open_player
+from rallies import Rallies
+from settings import keep_place
 
 
 def score_total(text):
@@ -31,134 +42,327 @@ def preview(path, t, width=560, height=316, pad=True):
         creationflags=getattr(sp, "CREATE_NO_WINDOW", 0), timeout=12)
 
 
-def review(root, path, clips, duration, expected):
+def review(root, path, clips, info, expected, base="Rally"):
+    """Check, select and name the rallies. Returns ([(start, end, name)], base name), [] if cancelled."""
+    duration = info["duration"]
+    list_ = Rallies(clips, duration, base)
     win = tk.Toplevel(root)
     win.title("Review rallies  /  " + path.name)
-    win.transient(root)
-    win.grab_set()
-    rows = [list(pair) for pair in clips] or [[0, duration]]
+    win.geometry(f"{int(win.winfo_screenwidth()*.86)}x{int(win.winfo_screenheight()*.82)}")
+    scale = win.winfo_fpixels("1i") / 96
     result = []
-    pool = ThreadPoolExecutor(max_workers=1)
-    panel = ttk.Frame(win, padding=12)
-    panel.pack()
-    summary = ttk.Label(panel, font=("Segoe UI", 11, "bold"))
-    summary.grid(row=0, columnspan=6, sticky="w", pady=5)
-    box = tk.Listbox(panel, width=28, height=17, exportselection=False,
-                     font=("Consolas", 10), activestyle="none")
-    box.grid(row=1, column=0, sticky="ns")
-    scroll = ttk.Scrollbar(panel, command=box.yview)
-    scroll.grid(row=1, column=1, sticky="ns")
-    box.configure(yscrollcommand=scroll.set)
-    canvas = tk.Canvas(panel, width=560, height=316, bg="black", highlightthickness=0)
-    canvas.grid(row=1, column=2, columnspan=4, padx=(10, 0))
-    image = canvas.create_image(0, 0, anchor="nw")
-    clock = ttk.Label(panel, anchor="center")
-    clock.grid(row=2, column=0)
-    warning = ttk.Label(panel, foreground="#ae4000")
-    warning.grid(row=5, columnspan=6, sticky="w", pady=4)
-    job = None
-    future = None
-    generation = 0
+    naming_field = []  # Ends the rename that is open, if any.
+    pad = int(8 * scale)
+    page = ttk.Frame(win, padding=pad * 3 // 2)
+    page.pack(fill="both", expand=True)
+    page.columnconfigure(1, weight=1)
+    page.rowconfigure(0, weight=1)
 
-    def show(task, token):
-        if token != generation:
-            return
-        if not task.done():
-            win.after(40, show, task, token)
-            return
-        try:
-            canvas.photo = tk.PhotoImage(data=task.result(), format="png")
-            canvas.itemconfigure(image, image=canvas.photo, state="normal")
-        except Exception:
-            warning.config(text="Frame unavailable. Try moving slightly earlier.")
+    # ---- Left: the rallies and their names ----
+    left = ttk.Frame(page)
+    left.grid(row=0, column=0, sticky="ns", padx=(0, pad * 3 // 2))
+    left.rowconfigure(1, weight=1)
+    summary = ttk.Label(left, font=look.SUBTITLE)
+    summary.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, pad))
+    tree = ttk.Treeview(left, show="headings", selectmode="browse",
+                        columns=("keep", "name", "start", "end", "length"))
+    for column, text, width, side in (("keep", "Export", 58, "center"), ("name", "File name", 170, "w"),
+                                      ("start", "Serve", 72, "e"), ("end", "End", 72, "e"),
+                                      ("length", "Length", 62, "e")):
+        tree.heading(column, text=text)
+        tree.column(column, width=int(width * scale), anchor=side, stretch=column == "name")
+    tree.tag_configure("off", foreground=look.MUTED)
+    tree.grid(row=1, column=0, sticky="ns")
+    bar = ttk.Scrollbar(left, command=tree.yview)
+    bar.grid(row=1, column=1, sticky="ns")
+    tree.configure(yscrollcommand=bar.set)
+    picks = ttk.Frame(left)
+    picks.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
+    naming = ttk.LabelFrame(left, text="Clip names", padding=pad)
+    naming.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
+    naming.columnconfigure(1, weight=1)
+    ttk.Label(naming, text="Name").grid(row=0, column=0, padx=(0, pad))
+    name = tk.StringVar(value=base)
+    ttk.Entry(naming, textvariable=name).grid(row=0, column=1, sticky="ew")
+    example = ttk.Label(naming, style="Muted.TLabel")
+    example.grid(row=1, column=0, columnspan=2, sticky="w", pady=(pad // 2, 0))
 
-    def fetch():
-        nonlocal future
-        future = pool.submit(preview, path, min(seek.get(), max(0, duration-.06)))
-        show(future, generation)
+    # ---- Right: the video ----
+    right = ttk.Frame(page)
+    right.grid(row=0, column=1, sticky="nsew")
+    right.columnconfigure(0, weight=1)
+    right.rowconfigure(0, weight=1)
+    line = tk.Canvas(right, height=int(30 * scale), bg=look.LINE, highlightthickness=0, cursor="hand2")
+    look.tip(line, "The whole video. Green: the rally you are checking. Blue: the other rallies. "
+                   "Grey: not exported. Click or drag to move.")
+    buttons = {}
 
-    def update(*args):
-        nonlocal job, generation
-        generation += 1
-        if future:
-            future.cancel()
-        if job:
-            win.after_cancel(job)
-        canvas.itemconfigure(image, state="hidden")
-        clock.config(text=f"Position   {seek.get():.2f} s")
-        job = win.after(120, fetch)
+    def moved(t, playing):
+        clock.config(text=f"{t:.2f} s")
+        buttons["play"].config(text="Pause" if playing else "Play")
+        head()
 
-    seek = tk.Scale(panel, from_=0, to=duration, orient="horizontal",
-                    resolution=.01, showvalue=False, command=update)
-    seek.grid(row=2, column=2, columnspan=4, sticky="ew")
+    player = open_player(right, path, duration, info, moved, lambda text: message.config(text=text))
+    player.view.grid(row=0, column=0, sticky="nsew")
+    line.grid(row=1, column=0, sticky="ew", pady=pad)
 
-    def index():
-        return (box.curselection() or (0,))[0]
+    def button(parent, text, action, key=None):
+        item = ttk.Button(parent, text=text, command=action, takefocus=False)
+        item.pack(side="left", fill="x", expand=True, padx=2)
+        if key:
+            buttons[key] = item
+        return item
+
+    transport = ttk.Frame(right)
+    transport.grid(row=2, column=0, sticky="ew")
+    clock = ttk.Label(transport, width=11, anchor="center", font=("Consolas", 12))
+    clock.pack(side="left")
+    edits = ttk.Frame(right)
+    edits.grid(row=3, column=0, sticky="ew", pady=(pad // 2, 0))
+    foot = ttk.Frame(page)
+    foot.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
+    message = ttk.Label(foot, foreground=look.WARNING, anchor="w")
+
+    # ---- Timeline ----
+    def head():
+        x = player.position / duration * line.winfo_width()
+        line.coords("head", x, 0, x, line.winfo_height())
+
+    def draw_line(*_):
+        line.delete("all")
+        w, h = line.winfo_width(), line.winfo_height()
+        for i, row in enumerate(list_.rows):
+            color = look.GREEN if i == list_.index else look.ACCENT if row["keep"] else "#8a8a8a"
+            line.create_rectangle(row["start"]/duration*w, 0, max(row["start"]/duration*w + 2, row["end"]/duration*w), h,
+                                  fill=color, width=0, stipple="" if row["keep"] else "gray25")
+        line.create_line(0, 0, 0, h, fill="#d00000", width=max(2, int(2 * scale)), tags="head")
+        head()
+
+    def scrub(event, press=False):
+        t = min(max(event.x / max(1, line.winfo_width()), 0), 1) * duration
+        if press:
+            finish_rename()
+            hit = next((i for i, r in enumerate(list_.rows) if r["start"] <= t <= r["end"]), None)
+            if hit is not None and hit != list_.index:
+                list_.index = hit
+                refresh()
+        player.limit = duration
+        player.show(t)
+
+    line.bind("<Configure>", draw_line)
+    line.bind("<Button-1>", lambda e: scrub(e, True))
+    line.bind("<B1-Motion>", scrub)
+
+    # ---- List ----
+    def refresh():
+        names, width = list_.names(), len(tree.get_children())
+        rows = list_.rows
+        if width != len(rows):
+            tree.delete(*tree.get_children())
+            for i in range(len(rows)):
+                tree.insert("", "end", iid=str(i))
+        for i, (row, label) in enumerate(zip(rows, names)):
+            tree.item(str(i), tags=() if label else ("off",), values=(
+                "\u2611" if label else "\u2610", label or "not exported",
+                f"{row['start']:.2f}", f"{row['end']:.2f}", f"{row['end']-row['start']:.1f} s"))
+        if rows:
+            tree.selection_set(str(list_.index))
+            tree.focus(str(list_.index))
+            tree.see(str(list_.index))
+        kept = sum(row["keep"] for row in rows)
+        text = f"{len(rows)} rallies, {kept} selected"
+        if expected:
+            text += f"   ({expected} points expected)"
+        summary.config(text=text)
+        first = next((label for label in names if label), None)
+        example.config(text=f"Saved as {first}.mp4" + (" and so on" if kept > 1 else "") if first else "Nothing selected")
+        buttons["export"].config(text=f"Export {kept} {'clip' if kept == 1 else 'clips'}",
+                                 state="normal" if kept else "disabled")
+        buttons["undo"].config(state="normal" if list_.past else "disabled")
+        buttons["redo"].config(state="normal" if list_.future else "disabled")
+        draw_line()
+
+    def finish_rename(save=True):
+        """End a rename that is still open. Buttons take no focus, so they do not end it."""
+        if naming_field:
+            naming_field.pop()(save)
+
+    def say(text=""):
+        message.config(text=text)
 
     def jump(side):
-        seek.set(rows[index()][side])
-        update()
+        if list_.current:
+            player.limit = list_.current["end"] if side == "start" else duration
+            player.show(list_.current[side])
 
-    def refresh(i, side=0):
-        box.delete(0, "end")
-        for n, (a, b) in enumerate(rows, 1):
-            box.insert("end", f"{n:03}  {a:8.2f} - {b:8.2f}")
-        box.selection_set(i)
-        box.see(i)
-        count = f"{len(rows)} clips"
-        if expected:
-            count += f"  /  {expected} scoring rallies expected"
-            if expected != len(rows):
-                count += "  (check count)"
-        summary.config(text=count + "     Times in seconds")
-        warning.config(text="Check the serve and the end of each point before saving.")
-        jump(side)
+    def play_rally():
+        if list_.current:
+            player.play(list_.current["start"], list_.current["end"])
+
+    def step(amount):
+        player.show(player.position + amount)
 
     def edit(action):
-        i, t = index(), seek.get()
-        a, b = rows[i]
-        lower = rows[i-1][1] if i else 0
-        upper = rows[i+1][0] if i+1 < len(rows) else duration
-        if action == "start" and lower <= t <= b-.1:
-            rows[i][0] = t
-        elif action == "end" and a+.1 <= t <= upper:
-            rows[i][1] = t
-        elif action == "split" and a+.1 <= t <= b-.1:
-            rows[i:i+1] = [[a, t], [t, b]]
-            i += 1
-        elif action == "merge" and i+1 < len(rows):
-            rows[i:i+2] = [[a, rows[i+1][1]]]
-        elif action == "remove" and len(rows) > 1:
-            rows.pop(i)
-            i = min(i, len(rows)-1)
-        elif action == "add" and all(t >= y or t+.1 <= x for x, y in rows) and t+.1 <= duration:
-            i = sum(y <= t for x, y in rows)
-            rows.insert(i, [t, min(t+3, rows[i][0] if i < len(rows) else duration)])
-        else:
-            warning.config(text="Check the cursor position. Clips must be ordered and cannot overlap.")
+        finish_rename()
+        say()
+        t = player.position
+        if not list_.edit(action, t):
+            say("Go to a free position between two rallies to add one." if action == "add" else
+                "Not possible at this position. Rallies stay in order and cannot overlap.")
             return
-        refresh(i, int(action == "end"))
+        refresh()
+        if action in ("merge", "remove"):
+            jump("start")
+            return
+        player.limit = list_.current["end"]
+        if player.playing:
+            player.show(t)
+
+    def travel(move):
+        finish_rename(False)
+        say()
+        rally = list_.index, len(list_.rows)
+        if move():
+            refresh()
+            if rally != (list_.index, len(list_.rows)):
+                jump("start")
+            elif list_.current:
+                player.limit = list_.current["end"]
+
+    def keep_all(value):
+        finish_rename()
+        list_.keep(value)
+        refresh()
+
+    def chosen(_):
+        picked = tree.selection()
+        if picked and int(picked[0]) != list_.index and int(picked[0]) < len(list_.rows):
+            list_.index = int(picked[0])
+            refresh()
+            jump("start")
+
+    def clicked(event):
+        item, column = tree.identify_row(event.y), tree.identify_column(event.x)
+        finish_rename()
+        if item and column == "#1":
+            i = int(item)
+            list_.keep(not list_.rows[i]["keep"], i)
+            refresh()
+            return "break"
+
+    def doubled(event):
+        item, column = tree.identify_row(event.y), tree.identify_column(event.x)
+        if item and column == "#2":
+            rename()
+        elif item and column != "#1":
+            play_rally()
+        return "break"
+
+    def rename(*_):
+        """Edit the name in place."""
+        finish_rename()
+        if not list_.current or not list_.current["keep"]:
+            say("Select the rally for export first.")
+            return
+        i = list_.index
+        tree.see(str(i))
+        win.update_idletasks()
+        x, y, w, h = tree.bbox(str(i), "name")
+        field = ttk.Entry(tree)
+        field.insert(0, list_.names()[i])
+        before = field.get()
+        field.select_range(0, "end")
+        field.place(x=x, y=y, width=w, height=h)
+        field.focus_set()
+
+        def finish(save):
+            text = field.get()
+            field.destroy()
+            if save and text != before:
+                list_.rename(i, text)
+                refresh()
+
+        def key(save):
+            finish_rename(save)
+            tree.focus_set()
+            return "break"
+
+        naming_field.append(finish)
+        field.bind("<Return>", lambda e: key(True))
+        field.bind("<Escape>", lambda e: key(False))
+        field.bind("<FocusOut>", lambda e: finish_rename())
+
+    def renamed(*_):
+        list_.base = name.get()
+        refresh()
 
     def accept():
-        result.extend(rows)
+        finish_rename()
+        result[:] = list_.result()
+        player.close()
         win.destroy()
 
-    box.bind("<<ListboxSelect>>", lambda e: jump(0))
-    for line, items in enumerate([
-        [("Go to serve", lambda: jump(0)), ("-1 s", lambda: seek.set(seek.get()-1)),
-         ("-0.05 s", lambda: seek.set(seek.get()-.05)), ("+0.05 s", lambda: seek.set(seek.get()+.05)),
-         ("+1 s", lambda: seek.set(seek.get()+1)), ("Go to end", lambda: jump(1))],
-        [("Set serve", "start"), ("Split", "split"), ("Add in gap", "add"),
-         ("Merge next", "merge"), ("Remove", "remove"), ("Set end", "end")]
-    ], 3):
-        bar = ttk.Frame(panel)
-        bar.grid(row=line, columnspan=6, sticky="ew", pady=3)
-        for label, fn in items:
-            ttk.Button(bar, text=label, command=fn if callable(fn) else lambda f=fn: edit(f)).pack(
-                side="left", fill="x", expand=True, padx=2)
-    ttk.Button(panel, text="Cancel", command=win.destroy).grid(row=6, column=0, sticky="w")
-    ttk.Button(panel, text="Export reviewed clips", command=accept).grid(row=6, column=5, sticky="e")
-    refresh(0)
-    root.wait_window(win)
-    pool.shutdown(wait=False, cancel_futures=True)
-    return result
+    def cancel():
+        if list_.past and not messagebox.askyesno("Review rallies", "Close without exporting? "
+                                                  "Your changes will be lost.", parent=win):
+            return
+        player.close()
+        win.destroy()
+
+    button(transport, "Play rally", play_rally)
+    button(transport, "Play", player.toggle, "play")
+    for text, amount in (("\u2212 1 s", -1), ("+ 1 s", 1)):
+        button(transport, text, lambda a=amount: step(a))
+    button(transport, "Go to serve", lambda: jump("start"))
+    button(transport, "Go to end", lambda: jump("end"))
+    for text, action, help_ in (
+            ("Set serve", "start", "The rally starts at the current position."),
+            ("Set end", "end", "The rally ends at the current position."),
+            ("Split", "split", "Cut the rally in two at the current position."),
+            ("Add rally", "add", "Add a rally that was missed. Go to its start, between two rallies. "
+                                 "It gets 5 seconds, then use Set end."),
+            ("Merge next", "merge", "Join this rally and the next one."),
+            ("Remove", "remove", "Take this rally off the list. Undo brings it back.")):
+        look.tip(button(edits, text, lambda a=action: edit(a)), help_)
+    button(edits, "Undo", lambda: travel(list_.undo), "undo")
+    button(edits, "Redo", lambda: travel(list_.redo), "redo")
+    button(picks, "Select all", lambda: keep_all(True))
+    button(picks, "Select none", lambda: keep_all(False))
+    button(picks, "Rename", rename)
+    ttk.Button(foot, text="Cancel", command=cancel, takefocus=False).pack(side="left")
+    buttons["export"] = ttk.Button(foot, command=accept, style="Accent.TButton", takefocus=False)
+    buttons["export"].pack(side="right")
+    message.pack(side="left", padx=pad * 2)
+    ttk.Label(foot, style="Muted.TLabel", text="Space play/pause   Left/Right 1 s   Ctrl+Z undo   F2 rename").pack(side="right", padx=pad * 2)
+
+    def shortcut(action):
+        def handler(event):
+            if isinstance(event.widget, (tk.Entry, ttk.Entry)):
+                return None
+            action()
+            return "break"
+        return handler
+
+    for target in (win, tree):
+        for key, action in (("<space>", player.toggle), ("<Left>", lambda: step(-1)), ("<Right>", lambda: step(1)),
+                            ("<Control-z>", lambda: travel(list_.undo)), ("<Control-y>", lambda: travel(list_.redo)),
+                            ("<F2>", rename)):
+            target.bind(key, shortcut(action))
+    tree.bind("<<TreeviewSelect>>", chosen)
+    tree.bind("<Button-1>", clicked)
+    tree.bind("<Double-1>", doubled)
+    name.trace_add("write", renamed)
+    win.protocol("WM_DELETE_WINDOW", cancel)
+    win.minsize(int(980 * scale), int(560 * scale))
+    keep_place(win, "review", large=True)  # Not transient, because that removes the maximize button.
+    win.grab_set()
+    refresh()
+    try:
+        win.update()
+        if win.winfo_exists():
+            tree.focus_set()
+            jump("start") if list_.rows else player.show(0)
+            root.wait_window(win)
+    finally:
+        player.close()
+    return result, name.get()

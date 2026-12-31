@@ -5,8 +5,9 @@ import subprocess
 from threading import Event
 
 from detector import detect, impacts, refine
+from rallies import Rallies, clean_name, clip_names
 from review import score_total
-from pipeline import analyze, binary, court_mask, probe, split, Cancelled
+from pipeline import analyze, binary, court_mask, export, probe, split, Cancelled
 
 
 class Tests(unittest.TestCase):
@@ -16,6 +17,98 @@ class Tests(unittest.TestCase):
         self.assertEqual(score_total("21-18, 19:21, 21-16"), 116)
         with self.assertRaises(ValueError):
             score_total("21-")
+
+    def test_names(self):
+        self.assertEqual(clip_names("Final", 2), ["Final_001", "Final_002"])
+        self.assertEqual(clip_names("a", 3, [None, "a_001", "Best"]), ["a_001", "a_001 (2)", "Best"])
+        self.assertEqual(clean_name('Set 1: 21/18?'), "Set 1_ 21_18_")
+        self.assertEqual([clean_name(t) for t in ("con", "nul.x", "  ", "..", "end. ")],
+                         ["_con", "_nul.x", "Rally", "Rally", "end"])
+
+    def test_select_and_undo(self):
+        r = Rallies([[0, 4], [6, 10], [12, 20]], 30, "Set1")
+        first = [dict(row) for row in r.rows]
+        r.keep(False, 1)
+        self.assertEqual(r.names(), ["Set1_001", None, "Set1_002"])
+        r.rename(2, "Match point")
+        self.assertEqual(r.result(), [(0, 4, "Set1_001"), (12, 20, "Match point")])
+        r.index = 2
+        self.assertFalse(r.edit("start", 9))
+        self.assertTrue(r.edit("split", 15))
+        self.assertTrue(r.edit("end", 18))
+        self.assertTrue(r.edit("add", 22))
+        self.assertEqual([(x["start"], x["end"]) for x in r.rows], [(0, 4), (6, 10), (12, 15), (15, 18), (22, 27)])
+        r.index = 0
+        self.assertTrue(r.edit("merge", 0))
+        self.assertTrue(r.edit("remove", 0))
+        last = [dict(row) for row in r.rows]
+        steps = 0
+        while r.undo():
+            steps += 1
+        self.assertEqual((steps, r.rows), (7, first))
+        while r.redo():
+            pass
+        self.assertEqual(r.rows, last)
+        while r.rows:
+            r.edit("remove", 0)
+        self.assertEqual(r.result(), [])
+        self.assertTrue(r.edit("add", 3) and r.undo())
+
+    def test_places(self):
+        import tkinter as tk
+        from unittest import mock
+        import settings
+        try:
+            tk.Tk().destroy()
+        except tk.TclError:
+            self.skipTest("no screen")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(settings, "SETTINGS", Path(folder) / "a" / "s.json"):
+            def opened(change=None):
+                root = tk.Tk()
+                settings.keep_place(root, "window")
+                root.update()
+                place = root.geometry()
+                if change:
+                    root.geometry(change)
+                    root.update()
+                root.destroy()
+                return place
+            opened("500x400+120+90")
+            self.assertEqual([opened(), opened()], ["500x400+120+90"] * 2)
+            settings.save_settings(window={"place": "500x400+90000+90"}, video="x")
+            self.assertNotIn("+90000", opened())  # That screen is gone.
+            settings.save_settings(window=5)
+            opened()
+            self.assertEqual(settings.load_settings()["video"], "x")
+            settings.SETTINGS.write_text("{", "utf8")
+            opened()
+
+    def test_update(self):
+        """Only a newer release with a matching checksum is accepted."""
+        import hashlib
+        import io
+        import json
+        from unittest import mock
+        import updates
+        setup = b"new version" * 50000
+        def release(tag, digest="sha256:" + hashlib.sha256(setup).hexdigest(), host=updates.PAGE):
+            return json.dumps({"tag_name": tag, "assets": [{"name": updates.SETUP, "digest": digest,
+                "size": len(setup), "browser_download_url": host + "/download/x/" + updates.SETUP}]}).encode()
+        def answer(api, file=setup):
+            return mock.patch("updates.fetch", lambda url, timeout=0: io.BytesIO(api if url == updates.API else file))
+        with mock.patch("updates.VERSION", "1.9.0"):
+            for tag in ("v1.9.0", "v1.8.7"):
+                with answer(release(tag)):
+                    self.assertIsNone(updates.newer())
+            with answer(release("v1.10.0")):
+                found = updates.newer()
+                self.assertEqual(found["version"], "1.10.0")
+                self.assertEqual(updates.download(found).read_bytes(), setup)
+            with answer(release("v1.10.0"), b"changed"), self.assertRaises(ValueError):
+                updates.download(updates.newer())
+            for bad in (release("v2.0.0", ""), release("v2.0.0", host="https://example.org")):
+                with answer(bad), self.assertRaises(ValueError):
+                    updates.newer()
 
     def test_trim_walks(self):
         hits = list(range(3, 11)) + list(range(16, 24))
@@ -58,7 +151,8 @@ class Tests(unittest.TestCase):
             folder, clips = split(src)
             self.assertEqual(len(clips), 2)
             self.assertEqual(len(list(folder.glob("*.mp4"))), 2)
-            self.assertTrue((folder / "rallies.csv").is_file())
+            folder, clips = export(src, clips, Event(), lambda *a: None, names=["Set 1.5", "Größe 羽"])
+            self.assertEqual({f.name for f in folder.iterdir()}, {"Set 1.5.mp4", "Größe 羽.mp4"})
             self.assertTrue(src.exists())
 
     def make(self, folder, name, *args):

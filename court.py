@@ -3,9 +3,8 @@ import tkinter as tk
 from tkinter import ttk
 from concurrent.futures import ThreadPoolExecutor
 
-from review import preview
+from review import look, preview
 
-WIDTH, HEIGHT = 896, 504
 START = [(.25, .25), (.75, .25), (.92, .95), (.08, .95)]
 
 
@@ -15,14 +14,16 @@ def choose_court(root, path, duration, corners=None):
     win.title("Which court?  /  " + path.name)
     win.transient(root)
     win.resizable(False, False)
+    scale = min(win.winfo_fpixels("1i") / 96, win.winfo_screenwidth() * .9 / 896, win.winfo_screenheight() * .72 / 504)
+    WIDTH, HEIGHT = int(896 * scale) // 2 * 2, int(504 * scale) // 2 * 2
     points = [list(p) for p in (corners or START)]
     result = [None]
     pool = ThreadPoolExecutor(max_workers=1)
-    panel = ttk.Frame(win, padding=12)
+    panel = ttk.Frame(win, padding=round(16 * scale))
     panel.pack()
     ttk.Label(panel, text="Drag the four corners around your court",
-              font=("Segoe UI", 13, "bold")).grid(row=0, column=0, columnspan=3, sticky="w")
-    ttk.Label(panel, font=("Segoe UI", 10), text=(
+              font=look.SUBTITLE).grid(row=0, column=0, columnspan=3, sticky="w")
+    ttk.Label(panel, style="Muted.TLabel", text=(
         "Include the players at the far end up to their heads, and leave other courts outside. "
         "Only movement inside the outline counts.")).grid(
         row=1, column=0, columnspan=3, sticky="w", pady=(2, 8))
@@ -96,7 +97,7 @@ def choose_court(root, path, duration, corners=None):
     ttk.Button(panel, text="Cancel", command=win.destroy).grid(row=4, column=0, sticky="w")
     ttk.Button(panel, text="Only one court: use whole picture", command=lambda: finish([])).grid(
         row=4, column=1, sticky="e", padx=8)
-    ttk.Button(panel, text="Follow this court",
+    ttk.Button(panel, text="Follow this court", style="Accent.TButton",
                command=lambda: finish([tuple(p) for p in points])).grid(row=4, column=2, sticky="e")
     panel.columnconfigure(0, weight=1)
     draw()

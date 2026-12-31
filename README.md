@@ -8,7 +8,7 @@ never uploaded.
 |---|---|---|
 | Get it | [RallySplitter-Setup.exe](https://github.com/WolfgangZeno/rally-splitter/releases/latest) | [Open the web app](https://wolfgangzeno.github.io/rally-splitter/) in Safari, then Share > Add to Home Screen |
 | Needs | Windows 10 or 11, 64 bit. No administrator rights. Internet during setup. | iOS 16.4 or later |
-| Clips go to | A folder next to the video, with a CSV of the times | Photos, through the share window |
+| Clips go to | A folder next to the video | Photos, through the share window |
 
 ## Use
 
@@ -16,9 +16,15 @@ never uploaded.
 2. If other courts are visible, drag the four corners around yours. Include the far players up to
    their heads. Only movement inside the outline then counts. Sound is ignored, because it may come
    from another court.
-3. Check the rallies and correct the start or end where needed. On Windows, tick the review option first.
+3. Check the rallies: play them, choose which to export, and correct the start or end where needed.
+   On Windows you can also name the clips, add a rally that was missed, and undo changes.
 4. Export. Clips keep the original quality, resolution and frame rate, because the video is copied and
    not compressed again.
+
+**Updates (Windows):** the app looks for a new version on GitHub when it starts and installs it when you
+click Update. It sends nothing about you or your videos. Setup removes the old version and keeps FFmpeg
+and mpv, so they are not downloaded again. See the [version history](CHANGELOG.md).
+Versions 1.1.x cannot update themselves: download the new setup once.
 
 **Windows warns about an unknown publisher** because the installer is not signed. Choose
 More info > Run anyway if you downloaded it from this page.
@@ -34,7 +40,7 @@ the phone, so leave enough space. From the photo library iOS may convert the vid
   rules or see the shuttle.
 - The camera must stand still.
 - Copied clips start at the keyframe before the rally and tell the player to skip to the right frame.
-  A few players ignore this and show up to a second or so more at the start. On Windows, untick
+  A few players ignore this and show up to a second or so more at the start. On Windows, turn off
   "Keep original quality" to get exact H.264 clips instead.
 - The iPhone version is tested in desktop browsers and is new on phones. Check the clips in Photos
   before you delete the original.
@@ -44,7 +50,7 @@ the phone, so leave enough space. From the photo library iOS may convert the vid
 Windows, Python 3.13, Inno Setup 6:
 
 ```powershell
-python -m pip install pyinstaller==6.22.3
+python -m pip install pyinstaller==6.22.3 sv-ttk==2.6.1
 winget install JRSoftware.InnoSetup
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
@@ -57,10 +63,15 @@ in `detector.py` and `web/detector.js`; `test_web.py` checks that both give the 
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Two parts by others keep their own licences:
+MIT, see [LICENSE](LICENSE). Parts by others keep their own licences:
 
 - [Mediabunny](https://mediabunny.dev) in `web/mediabunny.min.mjs`: MPL 2.0, unmodified, see
   `web/mediabunny-LICENSE.txt`.
+- [sv-ttk](https://github.com/rdbende/Sun-Valley-ttk-theme), the Windows 11 look: MIT, included in the
+  installer.
+- [mpv](https://mpv.io) (libmpv), the video player: GPL. Not part of this repository or the installer.
+  Setup downloads an unmodified [build](https://sourceforge.net/projects/mpv-player-windows/files/libmpv/)
+  and checks its SHA-256. The portable file built from source plays videos with FFmpeg instead.
 - [FFmpeg](https://ffmpeg.org), a separate program under GPL 3. It is not part of this repository or
   the installer. Setup downloads the unmodified build from
   [its publisher](https://github.com/GyanD/codexffmpeg/releases/tag/7.1) and checks its SHA-256.
