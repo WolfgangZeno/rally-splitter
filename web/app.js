@@ -30,7 +30,7 @@ const ask = (job, args) => new Promise((resolve, reject) => {
 
 // ---- Small helpers ----
 const say = text => { $('message').textContent = text ?? ''; $('message').hidden = !text; };
-const show = (...ids) => ['pick', 'work', 'court', 'busy', 'result'].forEach(id => { $(id).hidden = !ids.includes(id); });
+const show = (...ids) => ['pick', 'support', 'work', 'court', 'busy', 'result'].forEach(id => { $(id).hidden = !ids.includes(id); });
 const time = t => `${Math.floor(t / 60)}:${(Math.floor(t % 60 * 10) / 10).toFixed(1).padStart(4, '0')}`;
 const wait = s => s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`;
 
@@ -69,7 +69,7 @@ $('file').onchange = async event => {
     jump(info.duration * .3);
     toCourt();
   } catch (error) {
-    show('pick');
+    show('pick', 'support');
     say(error.message);
   }
 };
