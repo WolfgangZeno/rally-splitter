@@ -1,4 +1,5 @@
-# Builds RallySplitter.exe (portable) and RallySplitter-Setup.exe (installer for other PCs).
+# Builds RallySplitter.exe (portable, private use) and RallySplitter-Setup.exe (installer for other PCs).
+# Only the portable file contains FFmpeg (GPL). Setup downloads it, so do not publish the portable file.
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 if (!(Test-Path '.vendor/imageio_ffmpeg/binaries/ffmpeg*.exe')) {
@@ -7,13 +8,12 @@ if (!(Test-Path '.vendor/imageio_ffmpeg/binaries/ffmpeg*.exe')) {
 }
 $ff = (Get-ChildItem .vendor/imageio_ffmpeg/binaries/ffmpeg*.exe)[0].FullName
 $icon = Join-Path $PSScriptRoot 'packaging/RallySplitter.ico'
-$common = @('--noconfirm', '--windowed', '--noupx', '--name', 'RallySplitter', '--icon', $icon,
-            '--add-binary', "$ff;.", '--specpath', 'build')
+$common = @('--noconfirm', '--windowed', '--noupx', '--name', 'RallySplitter', '--icon', $icon, '--specpath', 'build')
 
-# The installed version is a folder, so it starts without unpacking FFmpeg each time.
+# The installed version is a folder, so it starts without unpacking itself each time.
 python -m PyInstaller @common --onedir --workpath build/folder app.py
 if ($LASTEXITCODE) { throw 'Build failed' }
-python -m PyInstaller @common --onefile --workpath build/single --distpath dist/portable app.py
+python -m PyInstaller @common --add-binary "$ff;." --onefile --workpath build/single --distpath dist/portable app.py
 if ($LASTEXITCODE) { throw 'Portable build failed' }
 Copy-Item -LiteralPath dist/portable/RallySplitter.exe -Destination RallySplitter.exe -Force
 

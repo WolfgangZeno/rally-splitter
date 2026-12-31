@@ -22,7 +22,8 @@ class Cancelled(Exception):
 
 def binary():
     root = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
-    return next(root.glob("ffmpeg*.exe"), None) or next(
+    installed = Path(sys.executable).parent / "ffmpeg"  # Downloaded by the installer.
+    return next(root.glob("ffmpeg*.exe"), None) or next(installed.glob("*/bin/ffmpeg.exe"), None) or next(
         root.glob(".vendor/imageio_ffmpeg/binaries/ffmpeg*.exe"), None
     ) or shutil.which("ffmpeg") or "ffmpeg"
 
@@ -32,6 +33,8 @@ def run(source, args, stop, consume=None, probe=False):
         raise Cancelled
     command = [str(binary()), "-nostdin", "-hide_banner", "-nostats",
                "-loglevel", "info" if probe else "error", *args]
+    if not shutil.which(command[0]):
+        raise RuntimeError("FFmpeg is missing. Run RallySplitter-Setup.exe again with an internet connection.")
     with tempfile.TemporaryFile() as log:
         with sp.Popen(command, stdout=sp.PIPE, stderr=log,
                       creationflags=getattr(sp, "CREATE_NO_WINDOW", 0)) as proc:

@@ -7,7 +7,7 @@ never uploaded.
 | | Windows | iPhone |
 |---|---|---|
 | Get it | [RallySplitter-Setup.exe](https://github.com/WolfgangZeno/rally-splitter/releases/latest) | [Open the web app](https://wolfgangzeno.github.io/rally-splitter/) in Safari, then Share > Add to Home Screen |
-| Needs | Windows 10 or 11, 64 bit. No administrator rights. | iOS 16.4 or later |
+| Needs | Windows 10 or 11, 64 bit. No administrator rights. Internet during setup. | iOS 16.4 or later |
 | Clips go to | A folder next to the video, with a CSV of the times | Photos, through the share window |
 
 ## Use
@@ -61,5 +61,6 @@ MIT, see [LICENSE](LICENSE). Two parts by others keep their own licences:
 
 - [Mediabunny](https://mediabunny.dev) in `web/mediabunny.min.mjs`: MPL 2.0, unmodified, see
   `web/mediabunny-LICENSE.txt`.
-- [FFmpeg](https://ffmpeg.org), a separate program inside the Windows installer: GPL 3, see
-  `packaging/THIRD_PARTY.txt`. It is not part of this repository.
+- [FFmpeg](https://ffmpeg.org), a separate program under GPL 3. It is not part of this repository or
+  the installer. Setup downloads the unmodified build from
+  [its publisher](https://github.com/GyanD/codexffmpeg/releases/tag/7.1) and checks its SHA-256.
