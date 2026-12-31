@@ -6,9 +6,9 @@ RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{p}{n}" for p in ("COM", "LPT") for 
 
 
 def time_text(seconds):
-    """83.46 -> 1 min 23.5 s"""
-    minutes, tenths = divmod(round(seconds * 10), 600)
-    return f"{minutes} min {tenths / 10:.1f} s"
+    """83.46 -> 1 min 23 s"""
+    minutes, rest = divmod(round(seconds), 60)
+    return f"{minutes} min {rest} s"
 
 
 def clean_name(text, fallback="Rally"):

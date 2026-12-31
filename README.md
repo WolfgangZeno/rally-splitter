@@ -8,11 +8,11 @@ never uploaded.
 |---|---|---|
 | Get it | [RallySplitter-Setup.exe](https://github.com/WolfgangZeno/rally-splitter/releases/latest) | [Open the web app](https://wolfgangzeno.github.io/rally-splitter/) in Safari, then Share > Add to Home Screen |
 | Needs | Windows 10 or 11, 64 bit. No administrator rights. Internet during setup. | iOS 16.4 or later |
-| Clips go to | A folder next to the video | Photos, through the share window |
+| Clips go to | A new folder next to the video, or in a folder you choose | Photos, through the share window |
 
 ## Use
 
-1. Choose a video.
+1. Choose a video. On Windows you can also drag it into the window.
 2. If other courts are visible, drag the four corners around yours. Include the far players up to
    their heads. Only movement inside the outline then counts. Sound is ignored, because it may come
    from another court.
@@ -52,7 +52,7 @@ the phone, so leave enough space. From the photo library iOS may convert the vid
 Windows, Python 3.13, Inno Setup 6:
 
 ```powershell
-python -m pip install pyinstaller==6.22.3 sv-ttk==2.6.1
+python -m pip install pyinstaller==6.22.3 sv-ttk==2.6.1 tkinterdnd2==0.7.0
 winget install JRSoftware.InnoSetup
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
@@ -71,6 +71,8 @@ MIT, see [LICENSE](LICENSE). Parts by others keep their own licences:
   `web/mediabunny-LICENSE.txt`.
 - [sv-ttk](https://github.com/rdbende/Sun-Valley-ttk-theme), the Windows 11 look: MIT, included in the
   installer.
+- [tkinterdnd2](https://github.com/Eliav2/tkinterdnd2) (MIT) with [tkdnd](https://github.com/petasis/tkdnd)
+  (BSD-style), for dropping a video onto the window: included in the installer.
 - [mpv](https://mpv.io) (libmpv), the video player: GPL. Not part of this repository or the installer.
   Setup downloads an unmodified [build](https://sourceforge.net/projects/mpv-player-windows/files/libmpv/)
   and checks its SHA-256. The portable file built from source plays videos with FFmpeg instead.

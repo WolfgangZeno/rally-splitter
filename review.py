@@ -64,9 +64,9 @@ def review(root, path, clips, info, expected, base="Rally"):
     left.rowconfigure(1, weight=1)
     summary = ttk.Label(left, font=look.SUBTITLE)
     summary.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, pad))
-    tree = ttk.Treeview(left, show="headings", selectmode="browse",
-                        columns=("keep", "name", "start", "end", "length"))
-    for column, text, width, side in (("keep", "Export", 58, "center"), ("name", "File name", 150, "w"),
+    tree = ttk.Treeview(left, selectmode="browse", columns=("name", "start", "end", "length"))
+    mark = look.check_list(tree, "Export", int(58 * scale))
+    for column, text, width, side in (("name", "File name", 150, "w"),
                                       ("start", "Serve", 98, "e"), ("end", "End", 98, "e"),
                                       ("length", "Length", 98, "e")):
         tree.heading(column, text=text)
@@ -163,9 +163,10 @@ def review(root, path, clips, info, expected, base="Rally"):
                 tree.insert("", "end", iid=str(i))
         for i, (row, label) in enumerate(zip(rows, names)):
             tree.item(str(i), tags=() if label else ("off",), values=(
-                "\u2611" if label else "\u2610", label or ("not exported" if row["sure"] else "unsure"),
+                label or ("not exported" if row["sure"] else "unsure"),
                 time_text(row["start"]), time_text(row["end"]),
-                time_text(row["end"] - row["start"]).removeprefix("0 min ")))
+                time_text(round(row["end"]) - round(row["start"])).removeprefix("0 min ")))
+            mark(str(i), label)
         if rows:
             tree.selection_set(str(list_.index))
             tree.focus(str(list_.index))
@@ -245,7 +246,7 @@ def review(root, path, clips, info, expected, base="Rally"):
     def clicked(event):
         item, column = tree.identify_row(event.y), tree.identify_column(event.x)
         finish_rename()
-        if item and column == "#1":
+        if item and column == "#0":
             i = int(item)
             list_.keep(not list_.rows[i]["keep"], i)
             refresh()
@@ -253,9 +254,9 @@ def review(root, path, clips, info, expected, base="Rally"):
 
     def doubled(event):
         item, column = tree.identify_row(event.y), tree.identify_column(event.x)
-        if item and column == "#2":
+        if item and column == "#1":
             rename()
-        elif item and column != "#1":
+        elif item and column != "#0":
             play_rally()
         return "break"
 
@@ -360,9 +361,10 @@ def review(root, path, clips, info, expected, base="Rally"):
     win.protocol("WM_DELETE_WINDOW", cancel)
     win.minsize(int(980 * scale), int(560 * scale))
     keep_place(win, "review", large=True)  # Not transient, because that removes the maximize button.
-    win.grab_set()
     refresh()
     try:
+        # One window at a time. A grab would block the main window too, but then Windows cannot minimize this one.
+        root.withdraw()
         win.update()
         if win.winfo_exists():
             tree.focus_set()
@@ -370,4 +372,5 @@ def review(root, path, clips, info, expected, base="Rally"):
             root.wait_window(win)
     finally:
         player.close()
+        root.deiconify()
     return result, name.get()

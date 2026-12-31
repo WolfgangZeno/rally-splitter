@@ -1,5 +1,15 @@
 # Version history
 
+## 1.2.2 (2026-12-31)
+
+Windows
+- Drop a video onto the window to choose it.
+- Choose the folder for the clips. Without a choice they are saved beside the video, as before.
+- The review window can be minimized. The main window is hidden during the review.
+- Windows 11 checkboxes in the list of rallies.
+- Times are shown in whole seconds.
+- The title of the main window no longer shows the name of the video.
+
 ## 1.2.1 (2026-12-31)
 
 Windows and iPhone

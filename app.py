@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import queue
 import sys
+import tempfile
 import threading
 import webbrowser
 import tkinter as tk
@@ -13,6 +14,10 @@ try:
 except ImportError:  # From source it lies in the folder that all tools share.
     sys.path.append(str(Path(__file__).resolve().parent.parent / "00_shared files"))
     import win11_style as look
+try:
+    from tkinterdnd2 import DND_FILES, TkinterDnD
+except ImportError:  # The button still works without it.
+    TkinterDnD = None
 
 from pipeline import analyze, export, probe, Cancelled
 from detector import find
@@ -23,6 +28,8 @@ from rallies import clean_name, clip_names
 from review import review, score_total
 from settings import keep_place, load_settings, save_settings
 
+READY = "Ready for MP4 or MOV. You can also drop the video here."
+VIDEOS = ".mp4", ".mov", ".mkv", ".m4v"
 
 
 class App:
@@ -45,7 +52,7 @@ class App:
         self.stop = threading.Event()
 
         ttk.Label(page, text="Rally Splitter", font=look.TITLE).grid(sticky="w")
-        ttk.Label(page, text="Cuts a badminton video into one clip per rally. Clips are saved beside the original.",
+        ttk.Label(page, text="Cuts a badminton video into one clip per rally.",
                   foreground=look.MUTED).grid(sticky="w", pady=(0, gap * 2))
 
         def card():
@@ -71,9 +78,19 @@ class App:
         self.name.trace_add("write", show)
         show()
 
+        self.target = None  # Folder for the clips. None: beside the video.
+        ttk.Label(names, text="Save clips to", font=look.STRONG).grid(row=4, column=0, sticky="w", pady=(gap, 0))
+        self.where = ttk.Label(names, style="Muted.TLabel")
+        self.where.grid(row=5, column=0, sticky="w")
+        buttons = ttk.Frame(names, style="Plain.TFrame")
+        buttons.grid(row=4, column=1, rowspan=2, sticky="e", pady=(gap, 0))
+        self.beside = ttk.Button(buttons, text="Beside the video", command=lambda: self.save_to(None))
+        self.other = ttk.Button(buttons, text="Change...", command=self.choose_folder)
+        self.other.pack(side="right")
+
         options = card()
         self.check, self.pick, self.fast = (tk.BooleanVar(value=True) for _ in range(3))
-        self.inputs = [self.score, self.name_box]
+        self.inputs = [self.score, self.name_box, self.beside, self.other]
         for variable, title, detail in (
                 (self.check, "Review before export", "Play, select, correct and name the rallies."),
                 (self.pick, "Mark my court", "For videos that also show other courts."),
@@ -89,7 +106,7 @@ class App:
         self.corners = None
         self.choose = ttk.Button(page, text="Choose video and split", command=self.select, style="Accent.TButton")
         self.choose.grid(sticky="ew", pady=gap, ipady=gap // 2)
-        self.status = ttk.Label(page, text="Ready for MP4 or MOV")
+        self.status = ttk.Label(page, text=READY)
         self.status.grid(sticky="ew", pady=(gap, 0))
         self.bar = ttk.Progressbar(page)
         self.bar.grid(sticky="ew", pady=gap)
@@ -102,9 +119,17 @@ class App:
         self.renew = ttk.Button(foot, text="Check for updates", command=self.upgrade)
         self.renew.pack(side="right")
         ttk.Label(foot, text="Version " + VERSION, style="Muted.TLabel").pack(side="right", padx=gap)
+        saved = load_settings().get("folder")
+        self.save_to(saved if isinstance(saved, str) and saved else None)
         root.update_idletasks()
         root.minsize(page.winfo_reqwidth(), page.winfo_reqheight())
         keep_place(root, "window")
+        try:
+            TkinterDnD.require(root)
+            page.drop_target_register(DND_FILES)
+            page.dnd_bind("<<Drop>>", self.drop)
+        except (AttributeError, RuntimeError, tk.TclError):
+            self.status.config(text="Ready for MP4 or MOV")
         updates.clean()
         self.search(quiet=True)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -159,6 +184,23 @@ class App:
         else:
             self.root.destroy()
 
+    def save_to(self, folder):
+        self.target = folder
+        save_settings(folder=folder)
+        if folder:
+            self.where.config(text=folder if len(folder) < 44 else folder[:3] + "..." + folder[-37:])
+            self.beside.pack(side="right", padx=(0, 6))
+        else:
+            self.where.config(text="A new folder beside the video")
+            self.beside.pack_forget()
+
+    def choose_folder(self):
+        start = self.target or Path(str(load_settings().get("video", ""))).parent
+        folder = filedialog.askdirectory(title="Save clips to", mustexist=True,
+                                         **({"initialdir": str(start)} if Path(start).is_absolute() else {}))
+        if folder and not self.busy:
+            self.save_to(str(Path(folder)))
+
     def select(self):
         if self.busy:
             self.stop.set()
@@ -170,9 +212,22 @@ class App:
             start["initialdir"] = str(last.parent)
             if last.is_file():
                 start["initialfile"] = last.name
-        path = filedialog.askopenfilename(**start, filetypes=[("Videos", "*.mp4 *.mov *.mkv *.m4v"), ("All files", "*")])
-        if path:
+        path = filedialog.askopenfilename(**start, filetypes=[("Videos", " ".join("*" + kind for kind in VIDEOS)), ("All files", "*")])
+        if path and not self.busy:
             self.start(path)
+
+    def drop(self, event):
+        """A video dropped onto the window counts as chosen."""
+        files = [Path(name) for name in self.root.tk.splitlist(event.data)]
+        # A file window or message disables this window. The court window is a Toplevel.
+        if (self.busy or any(isinstance(w, tk.Toplevel) for w in self.root.winfo_children())
+                or not ctypes.windll.user32.IsWindowEnabled(int(self.root.frame(), 16))):
+            return "refuse_drop"
+        if len(files) != 1 or not files[0].is_file() or files[0].suffix.lower() not in VIDEOS:
+            self.status.config(text="Drop one MP4 or MOV video.")
+            return "refuse_drop"
+        self.root.after(50, self.start, str(files[0]))  # Explorer waits until this function returns.
+        return event.action
 
     def start(self, path):
         save_settings(video=str(Path(path).absolute()))
@@ -180,6 +235,13 @@ class App:
             self.expected = score_total(self.score.get())
         except ValueError as exc:
             messagebox.showerror("Game scores", str(exc))
+            return
+        target = self.target or str(Path(path).absolute().parent)
+        try:  # Before the work, not after it: the disk may be missing or read-only.
+            tempfile.TemporaryFile(dir=target).close()
+        except OSError:
+            messagebox.showerror("Rally Splitter", f"Clips cannot be saved in\n{target}\n\n"
+                                 "Choose another folder with the button beside \"Save clips to\".")
             return
         base = self.name.get()
         save_settings(name=base)
@@ -196,7 +258,6 @@ class App:
             self.corners = court or self.corners
         for item in (*self.inputs, self.renew):
             item.config(state="disabled")
-        self.root.title("Rally Splitter  /  " + Path(path).name)
         self.busy = True
         self.stop.clear()
         self.choose.config(text="Cancel")
@@ -223,7 +284,7 @@ class App:
                     unsure = len(clips) - sure
                     clips = [(a, b) for a, b, certain in clips if certain]
                     names = clip_names(base, len(clips))
-                folder, clips = export(path, clips, self.stop, report, fast, names)
+                folder, clips = export(path, clips, self.stop, report, fast, names, target)
                 self.events.put(("done", folder, (len(clips), unsure)))
             except Cancelled:
                 self.events.put(("cancel", None, None))

@@ -27,7 +27,7 @@ class Tests(unittest.TestCase):
 
     def test_time_text(self):
         self.assertEqual([time_text(t) for t in (0, 5.04, 59.96, 83.46, 600)],
-                         ["0 min 0.0 s", "0 min 5.0 s", "1 min 0.0 s", "1 min 23.5 s", "10 min 0.0 s"])
+                         ["0 min 0 s", "0 min 5 s", "1 min 0 s", "1 min 23 s", "10 min 0 s"])
 
     def test_select_and_undo(self):
         r = Rallies([[0, 4], [6, 10], [12, 20]], 30, "Set1")
@@ -177,6 +177,10 @@ class Tests(unittest.TestCase):
             self.assertEqual(len(clips), 2)
             self.assertEqual(len(list(folder.glob("*.mp4"))), 2)
             folder, clips = export(src, clips, Event(), lambda *a: None, names=["Set 1.5", "Größe 羽"])
+            other = Path(tmp) / "My clips"
+            other.mkdir()
+            for name in "court test_rallies", "court test_rallies_2":
+                self.assertEqual(export(src, clips[:1], Event(), lambda *a: None, target=other)[0], other / name)
             self.assertEqual({f.name for f in folder.iterdir()}, {"Set 1.5.mp4", "Größe 羽.mp4"})
             self.assertTrue(src.exists())
 

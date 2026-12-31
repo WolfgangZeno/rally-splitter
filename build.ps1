@@ -2,8 +2,8 @@
 # Only the portable file contains FFmpeg (GPL). Setup downloads it and mpv, so do not publish the portable file.
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
-python -c 'import sv_ttk'
-if ($LASTEXITCODE) { throw 'Run: python -m pip install sv-ttk==2.6.1' }
+python -c 'import sv_ttk, tkinterdnd2'
+if ($LASTEXITCODE) { throw 'Run: python -m pip install sv-ttk==2.6.1 tkinterdnd2==0.7.0' }
 if (!(Test-Path '.vendor/imageio_ffmpeg/binaries/ffmpeg*.exe')) {
     python -m pip install --target .vendor imageio-ffmpeg==0.6.0
     if ($LASTEXITCODE) { throw 'FFmpeg install failed' }

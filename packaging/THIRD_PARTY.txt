@@ -11,6 +11,8 @@ bzip2 1.0          bzip2 License          https://sourceware.org/bzip2
 liblzma 5.8        BSD Zero Clause        https://tukaani.org/xz
 zlib 1.3           zlib License           https://zlib.net
 sv-ttk 2.6.1       MIT License            https://github.com/rdbende/Sun-Valley-ttk-theme
+tkinterdnd2 0.7.0  MIT License            https://github.com/Eliav2/tkinterdnd2
+tkdnd 2.10.3       BSD-style License      https://github.com/petasis/tkdnd
 Tcl/Tk 8.6         BSD-style, see _internal\_tk_data\license.terms
 
 FFmpeg and mpv are not part of Rally Splitter or its installer.

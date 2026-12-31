@@ -209,15 +209,17 @@ def clip_commands(source, start, end, info, fast):
            "-fps_mode", "vfr", "-enc_time_base", "demux", *sound, *tail]
 
 
-def export(source, clips, stop, report, fast=True, names=None):
-    """Save the clips [(start, end)]. names are file names without extension."""
+def export(source, clips, stop, report, fast=True, names=None, target=None):
+    """Save the clips [(start, end)] in a new folder in target, else beside the video.
+
+    names are file names without extension."""
     source = Path(source).resolve()
     if not clips:
         return None, []
     info = probe(source, stop)
     names = names or clip_names("Rally", len(clips))
     for n in range(1, 10000):
-        folder = source.with_name(source.stem + "_rallies" + (f"_{n}" if n > 1 else ""))
+        folder = Path(target or source.parent) / (source.stem + "_rallies" + (f"_{n}" if n > 1 else ""))
         try:
             folder.mkdir()
             break

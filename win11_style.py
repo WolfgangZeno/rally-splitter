@@ -6,6 +6,7 @@
     ttk.Checkbutton(root, text="Option", style="Switch.TCheckbutton")
     ttk.Frame(root, style="Card.TFrame", padding=16)
     win11_style.tip(button, "What it does")
+    mark = win11_style.check_list(tree, "Export", 60); mark(item, True)
 
 Use ttk widgets. Classic tk.Button, tk.Checkbutton and tk.Entry keep their old look.
 """
@@ -118,6 +119,22 @@ def setup(root):
     for kind in ("Tk", "Toplevel"):
         root.bind_class(kind, "<Map>", _title_bar, add="+")
     return scale
+
+
+def check_list(tree, title, width):
+    """Turn the first column (#0) of a Treeview into Windows 11 checkboxes. Returns mark(item, on)."""
+    tree.configure(show="tree headings")
+    tree.heading("#0", text=title)
+    tree.column("#0", width=width, minwidth=width, anchor="center", stretch=False)
+    try:
+        boxes = [tree.tk.eval(f"set ttk::theme::sv_light::I({name})") for name in ("check-unsel-rest", "check-rest")]
+    except tk.TclError:  # Without the theme.
+        return lambda item, on: tree.item(item, text="\u2611" if on else "\u2610")
+    # Only the picture, in the middle of the cell. The usual layout keeps room for an arrow.
+    ttk.Style(tree).layout("Check.Treeview.Item", [("Treeitem.image", {"sticky": ""})])
+    ttk.Style(tree).layout("Check.Treeview", ttk.Style(tree).layout("Treeview"))
+    tree.configure(style="Check.Treeview")
+    return lambda item, on: tree.item(item, image=boxes[bool(on)])
 
 
 def _title_bar(event):
