@@ -104,6 +104,78 @@ export function refine(clips, hits) {
   return result;
 }
 
+// ---- Marked court ---- See detector.py.
+const BASE = -2.947, FAVOUR = 1.2, CHANGE = 4, SHORTEST = 4, LONGEST = 40;
+const CLUES = [[0, 1, 'mean', .454], [1, 6, 'mean', 1.136], [6, 16, 'mean', .387], [-5, 0, 'mean', .772],
+  [-15, -5, 'mean', .501], [-10, 1, 'min', -1.506], [1, 11, 'min', 1.15], [-30, 0, 'mean', -1.393],
+  [0, 30, 'mean', 3.456]];
+
+export function findPlay(motion, duration) {
+  const n = motion.length;
+  if (!n) return [];
+  const smooth = motion.map((v, i) => median([motion[Math.max(0, i - 1)], v, motion[Math.min(n - 1, i + 1)]]));
+  const level = [];
+  for (let i = 0; i < n; i += FPS) {
+    const nearby = sorted(smooth.slice(Math.max(0, i - 30 * FPS), i + 31 * FPS));
+    const low = percentile(nearby, .15), high = percentile(nearby, .92);
+    for (const v of smooth.slice(i, i + FPS)) {
+      level.push(Math.min(1.6, Math.max(-.5, (v - low) / Math.max(high - low, .3))));
+    }
+  }
+  const total = [0];
+  for (let i = 0; i < n; i++) {
+    let score = BASE + FAVOUR;
+    for (const [first, last, how, weight] of CLUES) {
+      const part = level.slice(Math.max(0, Math.min(n - 1, i + first)), Math.max(1, Math.min(n, i + last)));
+      score += weight * (how === 'min' ? Math.min(...part) : part.reduce((sum, v) => sum + v, 0) / part.length);
+    }
+    total.push(total[i] + score);
+  }
+  const best = [0], came = [null];
+  let gain = -Infinity, begin = 0;
+  for (let i = 1; i <= n; i++) {
+    best[i] = best[i - 1];
+    came[i] = null;
+    const j = i - SHORTEST;
+    if (j >= 0 && best[j] - total[j] > gain) { gain = best[j] - total[j]; begin = j; }
+    if (gain + total[i] - CHANGE > best[i]) { best[i] = gain + total[i] - CHANGE; came[i] = begin; }
+  }
+  const clips = [];
+  for (let i = n; i > 0;) {
+    if (came[i] === null) i--;
+    else { clips.unshift([came[i] / FPS, i / FPS]); i = came[i]; }
+  }
+  clips.forEach((clip, k) => {
+    const [a, b] = clip, before = clips[k - 1];
+    clip[0] = Math.max(0, a - 1.5);
+    if (k && before[1] > clip[0]) before[1] = clip[0] = before[1] - 1.5 + .5 * (a - before[1] + 1.5);
+    clip[1] = Math.min(duration, b + 1.5);
+  });
+  return clips;
+}
+
+// [start, end, sure] of every rally.
+export function find(motion, hits, duration, court) {
+  if (!court) {
+    return detect(motion, hits, duration).flatMap(([a, b]) => {
+      if (b - a <= LONGEST) return [[a, b, true]];
+      const parts = findPlay(motion, duration).map(([x, y]) => [Math.max(a, x), Math.min(b, y), true])
+        .filter(([x, y]) => y - x > 1);
+      return parts.length ? parts : [[a, b, true]];
+    });
+  }
+  const clips = findPlay(motion, duration), result = clips.map(([a, b]) => [a, b, true]);
+  for (let [a, b] of detect(motion, [], duration, COURT_LEAD)) {
+    for (const [x, y] of [...clips, [b, b]]) {
+      if (y > a) {
+        if (Math.min(x, b) - a >= 2.5) result.push([a, Math.min(x, b), !clips.length]);
+        a = Math.max(a, y);
+      }
+    }
+  }
+  return result.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+}
+
 // Mask of the marked court: bounding box as fractions, one byte per cell, covered share.
 export function courtMask(court, width, height) {
   const clamp = v => Math.min(1, Math.max(0, v));
