@@ -4,8 +4,8 @@ from pathlib import Path
 import subprocess
 from threading import Event
 
-from detector import detect, impacts, refine
-from rallies import Rallies, clean_name, clip_names
+from detector import detect, find, impacts, refine
+from rallies import Rallies, clean_name, clip_names, time_text
 from review import score_total
 from pipeline import analyze, binary, court_mask, export, probe, split, Cancelled
 
@@ -24,6 +24,10 @@ class Tests(unittest.TestCase):
         self.assertEqual(clean_name('Set 1: 21/18?'), "Set 1_ 21_18_")
         self.assertEqual([clean_name(t) for t in ("con", "nul.x", "  ", "..", "end. ")],
                          ["_con", "_nul.x", "Rally", "Rally", "end"])
+
+    def test_time_text(self):
+        self.assertEqual([time_text(t) for t in (0, 5.04, 59.96, 83.46, 600)],
+                         ["0 min 0.0 s", "0 min 5.0 s", "1 min 0.0 s", "1 min 23.5 s", "10 min 0.0 s"])
 
     def test_select_and_undo(self):
         r = Rallies([[0, 4], [6, 10], [12, 20]], 30, "Set1")
@@ -113,6 +117,27 @@ class Tests(unittest.TestCase):
     def test_trim_walks(self):
         hits = list(range(3, 11)) + list(range(16, 24))
         self.assertEqual(refine([[0, 30]], hits), [[2.45, 10.95], [15.45, 23.95]])
+
+    def test_serves(self):
+        """Marked court: walking between points is not a rally."""
+        motion = []
+        for _ in range(8):  # Stand still, play, walk.
+            motion += [.4] * 15 + [9, 11, 8, 10, 12, 9, 7, 10, 11, 9] * 4 + [4, 5, 4, 3, 5] * 8
+        clips = [c for c in find(motion, [], len(motion) / 5, True) if c[2]]
+        self.assertEqual(len(clips), 8)
+        for k, (start, end, _) in enumerate(clips):
+            # At the very start of a video there is nothing to compare with, so it may begin early.
+            self.assertTrue((19 * k - 1.5 if k else 0) <= start <= 19 * k + 3, (k, start))
+            self.assertTrue(11 <= end - 19 * k <= 15, (k, end))
+        self.assertEqual(find([], [], 0, True), [])
+        for a, b in zip(clips, clips[1:]):
+            self.assertLessEqual(a[1], b[0])
+
+    def test_unsure(self):
+        rows = Rallies([[0, 4, False], [5, 9, True]], 20, "A")
+        self.assertEqual((rows.index, rows.names()), (1, [None, "A_001"]))
+        rows.keep(True, 0)
+        self.assertEqual(rows.names(), ["A_001", "A_002"])
 
     def test_sparse_hits(self):
         self.assertEqual(refine([[0, 30]], [1, 3, 5, 15, 17, 19]), [[0, 30]])

@@ -14,7 +14,7 @@ except ImportError:  # From source it lies in the folder that all tools share.
 
 from pipeline import binary
 from player import open_player
-from rallies import Rallies
+from rallies import Rallies, time_text
 from settings import keep_place
 
 
@@ -66,9 +66,9 @@ def review(root, path, clips, info, expected, base="Rally"):
     summary.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, pad))
     tree = ttk.Treeview(left, show="headings", selectmode="browse",
                         columns=("keep", "name", "start", "end", "length"))
-    for column, text, width, side in (("keep", "Export", 58, "center"), ("name", "File name", 170, "w"),
-                                      ("start", "Serve", 72, "e"), ("end", "End", 72, "e"),
-                                      ("length", "Length", 62, "e")):
+    for column, text, width, side in (("keep", "Export", 58, "center"), ("name", "File name", 150, "w"),
+                                      ("start", "Serve", 98, "e"), ("end", "End", 98, "e"),
+                                      ("length", "Length", 98, "e")):
         tree.heading(column, text=text)
         tree.column(column, width=int(width * scale), anchor=side, stretch=column == "name")
     tree.tag_configure("off", foreground=look.MUTED)
@@ -98,7 +98,7 @@ def review(root, path, clips, info, expected, base="Rally"):
     buttons = {}
 
     def moved(t, playing):
-        clock.config(text=f"{t:.2f} s")
+        clock.config(text=time_text(t))
         buttons["play"].config(text="Pause" if playing else "Play")
         head()
 
@@ -115,7 +115,7 @@ def review(root, path, clips, info, expected, base="Rally"):
 
     transport = ttk.Frame(right)
     transport.grid(row=2, column=0, sticky="ew")
-    clock = ttk.Label(transport, width=11, anchor="center", font=("Consolas", 12))
+    clock = ttk.Label(transport, width=15, anchor="center", font=("Consolas", 12))
     clock.pack(side="left")
     edits = ttk.Frame(right)
     edits.grid(row=3, column=0, sticky="ew", pady=(pad // 2, 0))
@@ -163,14 +163,15 @@ def review(root, path, clips, info, expected, base="Rally"):
                 tree.insert("", "end", iid=str(i))
         for i, (row, label) in enumerate(zip(rows, names)):
             tree.item(str(i), tags=() if label else ("off",), values=(
-                "\u2611" if label else "\u2610", label or "not exported",
-                f"{row['start']:.2f}", f"{row['end']:.2f}", f"{row['end']-row['start']:.1f} s"))
+                "\u2611" if label else "\u2610", label or ("not exported" if row["sure"] else "unsure"),
+                time_text(row["start"]), time_text(row["end"]),
+                time_text(row["end"] - row["start"]).removeprefix("0 min ")))
         if rows:
             tree.selection_set(str(list_.index))
             tree.focus(str(list_.index))
             tree.see(str(list_.index))
         kept = sum(row["keep"] for row in rows)
-        text = f"{len(rows)} rallies, {kept} selected"
+        text = f"{sum(row['sure'] for row in rows)} rallies, {kept} selected"
         if expected:
             text += f"   ({expected} points expected)"
         summary.config(text=text)
@@ -333,6 +334,10 @@ def review(root, path, clips, info, expected, base="Rally"):
     buttons["export"] = ttk.Button(foot, command=accept, style="Accent.TButton", takefocus=False)
     buttons["export"].pack(side="right")
     message.pack(side="left", padx=pad * 2)
+    doubts = sum(not row["sure"] for row in list_.rows)
+    if doubts:
+        message.config(text=f"{doubts} unsure {'part is' if doubts == 1 else 'parts are'} not selected. "
+                            "Tick what is a rally.")
     ttk.Label(foot, style="Muted.TLabel", text="Space play/pause   Left/Right 1 s   Ctrl+Z undo   F2 rename").pack(side="right", padx=pad * 2)
 
     def shortcut(action):

@@ -1,5 +1,15 @@
 # Version history
 
+## 1.2.1 (2026-12-31)
+
+Windows and iPhone
+- Better detection when you mark your court: about half as many false clips, and clips end closer to the
+  point. It now recognises the moment when all players stand still before the serve.
+- Parts that may not be a rally are listed as unsure and are not selected.
+- Windows: times are shown in minutes and seconds.
+- iPhone: correct times for videos that were trimmed on the phone.
+- Whole picture: a clip of more than 40 seconds is divided into its rallies.
+
 ## 1.2.0 (2026-12-31)
 
 Windows

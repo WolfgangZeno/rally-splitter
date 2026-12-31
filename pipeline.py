@@ -10,7 +10,7 @@ import sys
 import tempfile
 from threading import Event
 
-from detector import detect, impacts, FPS, LEAD, COURT_LEAD
+from detector import find, impacts, FPS
 from rallies import clip_names
 
 MASK_W, MASK_H = 256, 144
@@ -188,7 +188,7 @@ def split(source, stop=None, report=lambda percent, status: None, court=None, fa
     source = Path(source).resolve()
     stop = stop or Event()
     motion, hits, duration = analyze(source, stop, report, court)
-    clips = detect(motion, hits, duration, COURT_LEAD if court else LEAD)
+    clips = [[a, b] for a, b, sure in find(motion, hits, duration, court) if sure]
     return export(source, clips, stop, report, fast)
 
 

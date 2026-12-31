@@ -5,6 +5,12 @@ import re
 RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{p}{n}" for p in ("COM", "LPT") for n in range(1, 10))}
 
 
+def time_text(seconds):
+    """83.46 -> 1 min 23.5 s"""
+    minutes, tenths = divmod(round(seconds * 10), 600)
+    return f"{minutes} min {tenths / 10:.1f} s"
+
+
 def clean_name(text, fallback="Rally"):
     """A file name that Windows accepts, without extension."""
     text = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", text).strip(" .")[:80].strip(" .")
@@ -30,13 +36,14 @@ def clip_names(base, count, own=()):
 class Rallies:
     def __init__(self, clips, duration, base="Rally"):
         self.duration, self.base = duration, base
-        self.rows = [self.row(a, b) for a, b in clips]
-        self.index = 0
+        # A clip may carry a third value: False if it is probably not a rally. It is listed but not selected.
+        self.rows = [self.row(a, b, keep=all(sure), sure=all(sure)) for a, b, *sure in clips]
+        self.index = next((i for i, row in enumerate(self.rows) if row["keep"]), 0)
         self.past, self.future = [], []
 
     @staticmethod
-    def row(start, end, name=None, keep=True):
-        return {"start": start, "end": end, "name": name, "keep": keep}
+    def row(start, end, name=None, keep=True, sure=True):
+        return {"start": start, "end": end, "name": name, "keep": keep, "sure": sure}
 
     @property
     def current(self):
@@ -91,7 +98,7 @@ class Rallies:
             self.index = i + 1
         elif action == "merge" and i+1 < len(rows):
             self.remember()
-            self.rows[i:i+2] = [{**row, "end": rows[i+1]["end"], "keep": True}]
+            self.rows[i:i+2] = [{**row, "end": rows[i+1]["end"], "keep": True, "sure": True}]
         elif action == "remove" and row:
             self.remember()
             self.rows.pop(i)

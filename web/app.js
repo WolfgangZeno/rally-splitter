@@ -1,4 +1,4 @@
-import { detect, impacts, LEAD, COURT_LEAD } from './detector.js';
+import { find, impacts } from './detector.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video'), seek = $('seek');
@@ -168,14 +168,17 @@ $('find').onclick = async () => {
       };
       const motion = await ask('motion', { court });
       const hits = share < 1 ? await listen() : [];
-      globalThis.signals = { motion, hits, rallies: detect(motion, hits, info.duration, court ? COURT_LEAD : LEAD) };  // For test_web.py.
-      rallies = detect(motion, hits, info.duration, court ? COURT_LEAD : LEAD).map(([a, b]) => ({ a, b, keep: true }));
+      globalThis.signals = { motion, hits, rallies: find(motion, hits, info.duration, !!court) };  // For test_web.py.
+      rallies = globalThis.signals.rallies.map(([a, b, sure]) => ({ a, b, keep: sure }));
     });
     history = [];
     chosen = 0;
     made = null;
     toResult();
-    if (rallies.length) jump(rallies[0].a);
+    chosen = Math.max(0, rallies.findIndex(r => r.keep));
+    const unsure = rallies.filter(r => !r.keep).length;
+    if (unsure) say(`${unsure} unsure ${unsure === 1 ? 'part is' : 'parts are'} not selected. Tick what is a rally.`);
+    if (rallies.length) jump(rallies[chosen].a);
     else say('No rallies found. Check the outline of your court, or add rallies by hand.');
   } catch (error) {
     toCourt();

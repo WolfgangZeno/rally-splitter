@@ -15,7 +15,7 @@ except ImportError:  # From source it lies in the folder that all tools share.
     import win11_style as look
 
 from pipeline import analyze, export, probe, Cancelled
-from detector import detect, LEAD, COURT_LEAD
+from detector import find
 from court import choose_court
 import updates
 from version import VERSION
@@ -207,8 +207,10 @@ class App:
                 def report(p, s):
                     self.events.put(("progress", p, s))
                 motion, hits, duration = analyze(Path(path), self.stop, report, court)
-                clips = detect(motion, hits, duration, COURT_LEAD if court else LEAD)
-                if check or (self.expected and self.expected != len(clips)):
+                clips = find(motion, hits, duration, court)
+                sure = sum(clip[2] for clip in clips)
+                unsure = 0
+                if check or (self.expected and self.expected != sure):
                     answer = queue.Queue()
                     info = probe(Path(path), self.stop)
                     self.events.put(("review", (Path(path), clips, info, base), answer))
@@ -218,9 +220,11 @@ class App:
                     names = [name for start, end, name in clips]
                     clips = [(start, end) for start, end, name in clips]
                 else:
+                    unsure = len(clips) - sure
+                    clips = [(a, b) for a, b, certain in clips if certain]
                     names = clip_names(base, len(clips))
                 folder, clips = export(path, clips, self.stop, report, fast, names)
-                self.events.put(("done", folder, len(clips)))
+                self.events.put(("done", folder, (len(clips), unsure)))
             except Cancelled:
                 self.events.put(("cancel", None, None))
             except Exception as exc:
@@ -285,7 +289,9 @@ class App:
                 self.open.config(state="normal")
                 self.bar["value"] = 100
                 note = f"  /  {self.expected} points expected" if self.expected else ""
-                self.status.config(text=f"Saved {detail} clips{note}")
+                if detail[1]:
+                    note += f"  /  {detail[1]} unsure parts left out, turn on the review to see them"
+                self.status.config(text=f"Saved {detail[0]} clips{note}")
             else:
                 self.status.config(text="No sustained movement detected.")
         self.root.after(100, self.poll)

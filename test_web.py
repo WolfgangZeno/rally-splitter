@@ -12,7 +12,7 @@ import tempfile
 import threading
 import unittest
 
-from detector import detect, impacts, LEAD, COURT_LEAD
+from detector import detect, find, impacts, LEAD, COURT_LEAD
 from pipeline import analyze, binary, probe
 
 HERE = Path(__file__).parent
@@ -55,13 +55,18 @@ class Web(unittest.TestCase):
                 hits = sorted({round(rng.uniform(0, n / 5 + .1), 2) for _ in range(n // 5)})
                 sound = [rng.uniform(5, 40) * (30 if rng.random() < .04 else 1) for _ in range(n)]
                 cases.append([motion, hits, n / 5, sound, rng.choice([LEAD, COURT_LEAD])])
-        script = ("import {detect,impacts} from './web/detector.js';let s='';"
+        script = ("import {detect,find,impacts} from './web/detector.js';let s='';"
                   "for await(const c of process.stdin)s+=c;"
-                  "console.log(JSON.stringify(JSON.parse(s).map(([m,h,d,l,p])=>[detect(m,h,d,p),impacts(l)])))")
+                  "console.log(JSON.stringify(JSON.parse(s).map(([m,h,d,l,p])=>[detect(m,h,d,p),impacts(l),find(m,h,d,p>1)])))")
         out = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(cases),
                              capture_output=True, text=True, cwd=HERE, check=True).stdout
-        for (motion, hits, duration, sound, lead), (clips, events) in zip(cases, json.loads(out)):
+        for (motion, hits, duration, sound, lead), (clips, events, found) in zip(cases, json.loads(out)):
             self.assertEqual(events, impacts(sound))
+            both = find(motion, hits, duration, lead > 1)
+            self.assertEqual([c[2] for c in found], [c[2] for c in both])
+            for got, want in zip(found, both):
+                self.assertAlmostEqual(got[0], want[0], places=9)
+                self.assertAlmostEqual(got[1], want[1], places=9)
             wanted = detect(motion, hits, duration, lead)
             self.assertEqual(len(clips), len(wanted))
             for got, want in zip(clips, wanted):
@@ -115,7 +120,7 @@ class Web(unittest.TestCase):
         seconds = lambda text: int(text.split(":")[0]) * 60 + float(text.split(":")[1])
         got = [[seconds(t) for t in line.split(" to ")] for line in shown]
         motion, hits, duration = analyze(video, threading.Event(), lambda *a: None, corners if court else None)
-        want = detect(motion, hits, duration, COURT_LEAD if court else LEAD)
+        want = [c[:2] for c in find(motion, hits, duration, court)]
         print(f"\n{video.name} court={court}\n  web     {got}\n  windows {[[round(v, 1) for v in c] for c in want]}")
         self.assertEqual(len(got), len(want))
         for a, b in zip(got, want):
@@ -134,8 +139,9 @@ class Web(unittest.TestCase):
         page.evaluate("document.getElementById('single').open = true")
         original = frames(video)
         links = page.locator("#files a").all()
-        self.assertEqual(len(links), len(got))
-        for (start, end), link in zip(signals["rallies"], links):
+        sure = [clip[:2] for clip in signals["rallies"] if clip[2]]
+        self.assertEqual(len(links), len(sure))
+        for (start, end), link in zip(sure, links):
             with page.expect_download() as event:
                 link.click()
             clip = tmp / f"{court}_{event.value.suggested_filename}"
@@ -148,7 +154,7 @@ class Web(unittest.TestCase):
             self.assertEqual(probe(clip, threading.Event())["audio"], probe(video, threading.Event())["audio"])
         # Looking at a rally keeps the finished clips, an edit discards them.
         page.locator("#list li button").first.click()
-        self.assertEqual(len(page.locator("#files a").all()), len(got))
+        self.assertEqual(len(page.locator("#files a").all()), len(sure))
         page.locator("#list li input").first.click()
         self.assertFalse(page.is_visible("#single"))
 

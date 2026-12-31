@@ -35,8 +35,10 @@ the phone, so leave enough space. From the photo library iOS may convert the vid
 
 ## Limits
 
-- The detector is a simple heuristic that was tested on a few short recordings. Clips often run a few
-  seconds past the point, and walking between points can produce extra clips. It does not know the
+- The detector is a simple heuristic, tuned on 81 rallies in three recordings. With a marked court it
+  found about 9 of 10 of them; very short ones, such as a serve that is not returned, may be missed. Clips
+  often run a few seconds past the point, and walking between points can produce extra clips. Mark your
+  court whenever another one is visible: the whole picture mixes the matches. It does not know the
   rules or see the shuttle.
 - The camera must stand still.
 - Copied clips start at the keyframe before the rally and tell the player to skip to the right frame.

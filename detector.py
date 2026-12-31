@@ -106,3 +106,82 @@ def refine(clips, hits):
                 end = b
             result.append([start, end])
     return result
+
+
+# ---- Marked court ----
+# Players stand still before a serve and then all start at once. Walking between points looks different.
+# A weighted sum of the movement around each moment tells rallies from pauses. The weights come from 81
+# rallies on four courts, labelled by eye (evaluation/). Each row: from, to (samples), how, weight.
+BASE = -2.947
+CLUES = [(0, 1, "mean", .454), (1, 6, "mean", 1.136), (6, 16, "mean", .387), (-5, 0, "mean", .772),
+         (-15, -5, "mean", .501), (-10, 1, "min", -1.506), (1, 11, "min", 1.15), (-30, 0, "mean", -1.393),
+         (0, 30, "mean", 3.456)]
+FAVOUR, CHANGE = 1.2, 4.0  # A missed rally is worse than a clip too many; each clip needs some evidence.
+SHORTEST = 4  # Samples.
+LONGEST = 40  # Seconds. A longer clip of the whole picture is several rallies.
+
+
+def rallies(motion, duration):
+    """Clips where movement looks like play rather than like walking or waiting."""
+    n = len(motion)
+    if not n:
+        return []
+    smooth = [median((motion[max(0, i-1)], motion[i], motion[min(n-1, i+1)])) for i in range(n)]
+    level = []
+    for i in range(0, n, FPS):
+        nearby = sorted(smooth[max(0, i-30*FPS):i+31*FPS])
+        low, high = percentile(nearby, .15), percentile(nearby, .92)
+        level += [min(1.6, max(-.5, (v - low) / max(high - low, .3))) for v in smooth[i:i+FPS]]
+    total = [0]  # total[k] is the evidence for play in the first k samples.
+    for i in range(n):
+        score = BASE + FAVOUR
+        for first, last, how, weight in CLUES:
+            part = level[max(0, min(n-1, i+first)):max(1, min(n, i+last))]
+            score += weight * (min(part) if how == "min" else sum(part) / len(part))
+        total.append(total[-1] + score)
+    # The best division into play and pauses.
+    best, came, gain, begin = [0] * (n+1), [None] * (n+1), float("-inf"), 0
+    for i in range(1, n+1):
+        best[i] = best[i-1]
+        j = i - SHORTEST
+        if j >= 0 and best[j] - total[j] > gain:
+            gain, begin = best[j] - total[j], j
+        if gain + total[i] - CHANGE > best[i]:
+            best[i], came[i] = gain + total[i] - CHANGE, begin
+    clips, i = [], n
+    while i > 0:
+        if came[i] is None:
+            i -= 1
+        else:
+            clips.append([came[i] / FPS, i / FPS])
+            i = came[i]
+    clips.reverse()
+    for k, clip in enumerate(clips):  # Some room before the serve and after the point.
+        a, b = clip
+        clip[0] = max(0, a - 1.5)
+        if k and clips[k-1][1] > clip[0]:
+            clips[k-1][1] = clip[0] = clips[k-1][1] - 1.5 + .5 * (a - clips[k-1][1] + 1.5)
+        clip[1] = min(duration, b + 1.5)
+    return clips
+
+
+def find(motion, hits, duration, court):
+    """[start, end, sure] of every rally. Not sure: only the simpler method sees something there."""
+    if not court:
+        clips = []
+        for a, b in detect(motion, hits, duration):
+            if b - a > LONGEST:
+                parts = [[max(a, x), min(b, y)] for x, y in rallies(motion, duration) if min(b, y) - max(a, x) > 1]
+                clips += parts or [[a, b]]
+            else:
+                clips.append([a, b])
+        return [[a, b, True] for a, b in clips]
+    clips = rallies(motion, duration)
+    result = [[a, b, True] for a, b in clips]
+    for a, b in detect(motion, [], duration, COURT_LEAD):
+        for x, y in [*clips, (b, b)]:  # Its parts that no sure clip covers.
+            if y > a:
+                if min(x, b) - a >= 2.5:
+                    result.append([a, min(x, b), not clips])
+                a = max(a, y)
+    return sorted(result)

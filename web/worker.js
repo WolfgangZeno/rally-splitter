@@ -42,6 +42,8 @@ const jobs = {
     try {
       for await (const next of new VideoSampleSink(video).samples()) {
         if (stopped) { next.close(); check(); }
+        // A trimmed video still holds the frames before its start. Players and FFmpeg skip them.
+        if (next.timestamp < -.001) { next.close(); continue; }
         const target = Math.floor(next.timestamp * FPS + .5);
         if (held) {
           // The last frame before the middle of a slot represents that slot.
