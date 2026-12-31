@@ -1,0 +1,17 @@
+.vendor/
+build/
+dist/
+__pycache__/
+*.spec
+*.exe
+# The umbrella whitelist does not know these types.
+!*.iss
+!packaging/*.ico
+!web/*.html
+!web/*.js
+!web/*.mjs
+!web/*.css
+!web/*.webmanifest
+!web/*.png
+!LICENSE
+!web/.nojekyll

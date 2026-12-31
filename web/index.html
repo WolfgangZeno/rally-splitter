@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rally Splitter</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- No connection to other servers is allowed: videos cannot leave the phone. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="description" content="Splits a badminton recording into one clip per rally, on the phone.">
+<meta name="theme-color" content="#006e59">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rally Splitter">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="app.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Rally Splitter</h1><p>One clip per rally. Your video stays on this phone.</p></header>
+<main>
+  <section id="pick">
+    <label class="button main" for="file">Choose video</label>
+    <input type="file" id="file" accept="video/mp4,video/quicktime,video/x-m4v,.mp4,.mov,.m4v">
+    <details>
+      <summary>Best quality from a Pocket 3</summary>
+      <p>Connect the camera or its card to the iPhone with USB-C, tap Choose video, then Choose File, and open the camera there. The original quality is kept. iOS first copies the file to the phone, so leave space for the recording and the clips. This can take several minutes.</p>
+      <p>From the photo library, iOS may convert the video first. In the photo picker tap Options and choose the current or actual format to prevent that.</p>
+    </details>
+  </section>
+
+  <section id="work" hidden>
+    <div id="stage">
+      <video id="video" playsinline muted preload="auto"></video>
+      <svg id="overlay" viewBox="0 0 100 100" preserveAspectRatio="none"><path id="shade"/><polygon id="outline"/></svg>
+      <div id="corners"></div>
+    </div>
+    <div class="row seek">
+      <button id="play" aria-label="Play or pause">Play</button>
+      <input type="range" id="seek" min="0" step="0.01" value="0" aria-label="Position">
+      <output id="clock">0:00.0</output>
+    </div>
+  </section>
+
+  <section id="court" hidden>
+    <h2>Which court?</h2>
+    <div class="choice" role="radiogroup" aria-label="Which court">
+      <label><input type="radio" name="area" id="area-court" value="court" checked><span>Only my court</span></label>
+      <label><input type="radio" name="area" id="area-all" value="all"><span>Whole picture</span></label>
+    </div>
+    <p id="area-help"></p>
+    <button id="find" class="main">Find rallies</button>
+  </section>
+
+  <section id="busy" hidden aria-live="polite">
+    <h2 id="busy-text">Watching the court</h2>
+    <progress id="bar" max="1" value="0"></progress>
+    <p id="busy-note">Keep this page open and the phone unlocked.</p>
+    <p id="busy-hint" hidden>This phone may lock itself while the app works. For long videos set Settings &gt; Display &amp; Brightness &gt; Auto-Lock to Never.</p>
+    <button id="cancel">Cancel</button>
+  </section>
+
+  <section id="result" hidden>
+    <h2 id="count"></h2>
+    <p>Tap a rally to play it. Move the video to the right moment to correct a serve or an ending.</p>
+    <div id="timeline"></div>
+    <ol id="list"></ol>
+    <div class="tools">
+      <button data-edit="start">Set serve here</button>
+      <button data-edit="end">Set end here</button>
+      <button data-edit="split">Split here</button>
+      <button data-edit="add">Add from here</button>
+      <button data-edit="merge">Merge with next</button>
+      <button data-edit="undo">Undo</button>
+    </div>
+    <button id="save" class="main"></button>
+    <p id="save-note"></p>
+    <details id="single" hidden><summary>Download single clips to Files</summary><div id="files"></div></details>
+    <button id="again">Change court or video</button>
+  </section>
+
+  <p id="message" role="alert" hidden></p>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

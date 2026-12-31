@@ -1,0 +1,55 @@
+Rally Splitter is published under the MIT licence (LICENSE.txt). The installed
+folder also contains the following software by others. Licence texts are in the
+folder "licenses".
+
+FFmpeg 7.1, "essentials" build by gyan.dev, unmodified      GPL version 3
+  A separate program (_internal\ffmpeg-win-x86_64-v7.1.exe) that Rally Splitter
+  starts to read and write videos.
+  FFmpeg source:       https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz
+  Build and versions:  https://www.gyan.dev/ffmpeg/builds/
+                       https://github.com/GyanD/codexffmpeg/releases/tag/7.1
+  Libraries linked into this build, with their projects:
+    x264          https://code.videolan.org/videolan/x264
+    x265          https://bitbucket.org/multicoreware/x265_git
+    Xvid          https://www.xvid.com
+    libaom        https://aomedia.googlesource.com/aom
+    libvpx        https://chromium.googlesource.com/webm/libvpx
+    OpenJPEG      https://github.com/uclouvain/openjpeg
+    libwebp       https://chromium.googlesource.com/webm/libwebp
+    libvmaf       https://github.com/Netflix/vmaf
+    zimg          https://github.com/sekrit-twc/zimg
+    vid.stab      https://github.com/georgmartius/vid.stab
+    libass        https://github.com/libass/libass
+    FreeType      https://gitlab.freedesktop.org/freetype/freetype
+    FriBidi       https://github.com/fribidi/fribidi
+    HarfBuzz      https://github.com/harfbuzz/harfbuzz
+    Fontconfig    https://gitlab.freedesktop.org/fontconfig/fontconfig
+    LAME          https://lame.sourceforge.io
+    Opus          https://gitlab.xiph.org/xiph/opus
+    Vorbis        https://gitlab.xiph.org/xiph/vorbis
+    Theora        https://gitlab.xiph.org/xiph/theora
+    Speex         https://gitlab.xiph.org/xiph/speex
+    GSM           https://www.quut.com/gsm/
+    opencore-amr, vo-amrwbenc  https://sourceforge.net/projects/opencore-amr/
+    libgme        https://github.com/libgme/game-music-emu
+    libopenmpt    https://lib.openmpt.org
+    Rubber Band   https://breakfastquay.com/rubberband/
+    GnuTLS        https://www.gnutls.org
+    GMP           https://gmplib.org
+    libssh        https://www.libssh.org
+    SRT           https://github.com/Haivision/srt
+    ZeroMQ        https://github.com/zeromq/libzmq
+    libxml2       https://gitlab.gnome.org/GNOME/libxml2
+    libiconv      https://www.gnu.org/software/libiconv/
+    SDL2          https://github.com/libsdl-org/SDL
+    AviSynth+     https://github.com/AviSynth/AviSynthPlus
+    zlib          https://zlib.net
+    bzip2         https://sourceware.org/bzip2/
+    XZ Utils      https://tukaani.org/xz/
+    libvpl        https://github.com/intel/libvpl
+    AMF headers   https://github.com/GPUOpen-LibrariesAndSDKs/AMF
+    NVIDIA codec headers  https://github.com/FFmpeg/nv-codec-headers
+
+Python 3.13        PSF License            https://www.python.org
+OpenSSL 3          Apache License 2.0     https://www.openssl.org
+Tcl/Tk 8.6         BSD-style, see _internal\_tk_data\license.terms

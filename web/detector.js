@@ -1,0 +1,130 @@
+// Port of ../detector.py. Keep both in step: test_web.py compares them.
+// Times in seconds, motion at 5 Hz, audio at 50 Hz.
+export const FPS = 5;
+export const LEAD = .65, COURT_LEAD = 2.5;
+
+const sorted = values => Array.from(values).sort((a, b) => a - b);
+const percentile = (values, fraction) => values[Math.trunc((values.length - 1) * fraction)];
+
+function median(values) {
+  const s = sorted(values), n = s.length, half = n >> 1;
+  return n % 2 ? s[half] : (s[half - 1] + s[half]) / 2;
+}
+
+// Python rounds halves to the even neighbour.
+function pyRound(x) {
+  const low = Math.floor(x), rest = x - low;
+  return rest < .5 ? low : rest > .5 ? low + 1 : low % 2 ? low + 1 : low;
+}
+
+export function impacts(levels) {
+  const events = [];
+  for (let i = 5; i < levels.length - 2; i++) {
+    const peak = levels[i];
+    if (peak < 60 || peak < Math.max(...levels.slice(i - 2, i + 3))) continue;
+    if (events.length && i / 50 - events.at(-1) < .20) continue;
+    const floor = median(levels.slice(Math.max(0, i - 20), i - 1));
+    if (peak > 3.2 * Math.max(10, floor)) events.push(i / 50);
+  }
+  return events;
+}
+
+function localThresholds(smooth) {
+  const result = [];
+  for (let i = 0; i < smooth.length; i += FPS) {
+    const nearby = sorted(smooth.slice(Math.max(0, i - 30 * FPS), i + 31 * FPS));
+    const low = percentile(nearby, .15), high = percentile(nearby, .92);
+    const threshold = Math.max(.32, Math.min(low + .42 * (high - low), high * .85));
+    for (let k = 0; k < Math.min(FPS, smooth.length - i); k++) result.push(threshold);
+  }
+  return result;
+}
+
+export function detect(motion, hits, duration, lead = LEAD) {
+  if (!motion.length) return [];
+  const smooth = motion.map((_, i) => median(motion.slice(Math.max(0, i - 1), i + 2)));
+  const thresholds = localThresholds(smooth);
+  const active = new Set(), strikes = new Set();
+  smooth.forEach((value, i) => { if (value >= thresholds[i]) active.add(i); });
+  for (const t of hits) {
+    const i = pyRound(t * FPS);
+    if (i >= 0 && i < smooth.length &&
+        Math.max(...smooth.slice(Math.max(0, i - 2), i + 3)) >= thresholds[i] * .45) strikes.add(i);
+  }
+  strikes.forEach(i => active.add(i));
+  const struck = (from, to) => { for (let j = from; j < to; j++) if (strikes.has(j)) return true; return false; };
+  const groups = [];
+  for (const i of sorted(active)) {
+    let separate = !groups.length;
+    if (groups.length) {
+      const last = groups.at(-1).at(-1);
+      if (i > last + 1) {
+        let evidence = 0;
+        for (let j = last + 1; j < i; j++) evidence += .25 + .75 * (1 - smooth[j] / thresholds[j]);
+        evidence /= FPS;
+        separate = evidence >= (struck(last - 2, last + 1) && struck(i, i + 3) ? 2.1 : 1.35);
+      }
+    }
+    if (separate) groups.push([]);
+    groups.at(-1).push(i);
+  }
+  const clips = [];
+  for (const group of groups) {
+    const a = group[0] / FPS, b = group.at(-1) / FPS;
+    if (group.length < 4 || group.at(-1) - group[0] < 4) continue;
+    let start = Math.max(0, a - lead);
+    const end = Math.min(duration, b + .65);
+    if (clips.length && clips.at(-1)[1] > start) {
+      start = Math.max((clips.at(-1)[1] + start) / 2, Math.min(clips.at(-1)[1], a - LEAD));
+      clips.at(-1)[1] = start;
+    }
+    clips.push([start, end]);
+  }
+  return refine(clips, sorted(strikes).map(i => i / FPS));
+}
+
+export function refine(clips, hits) {
+  const result = [];
+  for (const [a, b] of clips) {
+    const peaks = hits.filter(t => t >= a && t <= b), runs = [];
+    for (const t of peaks) {
+      if (!runs.length || t - runs.at(-1).at(-1) > 2.4) runs.push([]);
+      runs.at(-1).push(t);
+    }
+    const strong = runs.filter(r => r.length >= 3);
+    const long = strong.filter(r => r.length >= 7).reduce((n, r) => n + r.length, 0);
+    if (!strong.length || long < .55 * peaks.length) { result.push([a, b]); continue; }
+    strong.forEach((run, index) => {
+      let start = Math.max(a, run[0] - .55), end = Math.min(b, run.at(-1) + .95);
+      if (index === 0 && (start - a < .8 || (peaks[0] < start && runs[0].length > 1))) start = a;
+      if (index === strong.length - 1 && (b - end < .8 || (runs.at(-1) !== run && runs.at(-1).length >= 2))) end = b;
+      result.push([start, end]);
+    });
+  }
+  return result;
+}
+
+// Mask of the marked court: bounding box as fractions, one byte per cell, covered share.
+export function courtMask(court, width, height) {
+  const clamp = v => Math.min(1, Math.max(0, v));
+  const points = court.map(([x, y]) => [clamp(x), clamp(y)]);
+  const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+  const left = Math.min(...xs), top = Math.min(...ys);
+  const w = Math.max(...xs) - left, h = Math.max(...ys) - top;
+  if (w < .03 || h < .03) throw new Error('The marked court is too small.');
+  const mask = new Uint8Array(width * height);
+  let count = 0;
+  for (let row = 0; row < height; row++) {
+    const y = top + (row + .5) / height * h, cuts = [];
+    points.forEach(([x1, y1], i) => {
+      const [x2, y2] = points[(i + 1) % points.length];
+      if ((y1 <= y) !== (y2 <= y)) cuts.push(x1 + (y - y1) / (y2 - y1) * (x2 - x1));
+    });
+    for (let column = 0; column < width; column++) {
+      const x = left + (column + .5) / width * w;
+      if (cuts.filter(cut => cut <= x).length % 2) { mask[row * width + column] = 1; count++; }
+    }
+  }
+  if (count < .05 * mask.length) throw new Error('The marked court is too small.');
+  return { box: [left, top, w, h], mask, share: count / mask.length };
+}
