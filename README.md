@@ -63,6 +63,13 @@ also need Node, Playwright and Edge.
 The web app in `web/` has no build step. Serve the folder over https. The detector exists twice,
 in `detector.py` and `web/detector.js`; `test_web.py` checks that both give the same result.
 
+## Support
+
+[![Support with PayPal](https://img.shields.io/badge/Support_with-PayPal-0070ba?logo=paypal&logoColor=white)](https://paypal.me/WolfgangZeno)
+
+Rally Splitter is free. If it helps you, you can support it voluntarily
+through [PayPal](https://paypal.me/WolfgangZeno).
+
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Parts by others keep their own licences:
