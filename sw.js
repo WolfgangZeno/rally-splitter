@@ -1,7 +1,7 @@
 // Keeps the app usable without a connection, for example in a sports hall.
 // Raise VERSION with every change, otherwise phones keep the old files.
-const VERSION = 'rally-3';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'worker.js', 'detector.js', 'mediabunny.min.mjs',
+const VERSION = 'rally-4';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'worker.js', 'detector.js', 'language.js', 'mediabunny.min.mjs',
   'app.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 addEventListener('install', event => event.waitUntil(
