@@ -247,8 +247,9 @@ class Web(unittest.TestCase):
         shown = page.locator("#list li button span:last-child").all_inner_texts()
         seconds = lambda text: int(text.split(":")[0]) * 60 + float(text.split(":")[1])
         got = [[seconds(t) for t in line.split(" to ")] for line in shown]
-        motion, hits, duration = analyze(video, threading.Event(), lambda *a: None, corners if court else None)
-        want = [c[:2] for c in find(motion, hits, duration, court)]
+        cues = {}
+        motion, hits, duration = analyze(video, threading.Event(), lambda *a: None, corners if court else None, cues=cues)
+        want = [c[:2] for c in find(motion, hits, duration, court, cues)]
         print(f"\n{video.name} court={court}\n  web     {got}\n  windows {[[round(v, 1) for v in c] for c in want]}")
         self.assertEqual(len(got), len(want))
         for a, b in zip(got, want):

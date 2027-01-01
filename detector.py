@@ -1,5 +1,6 @@
 """Pure detection logic. Times in seconds, motion at 5 Hz, audio at 50 Hz."""
 from statistics import median
+from math import hypot
 
 FPS = 5
 # Seconds kept before the first movement. Players stand still before a serve, so
@@ -245,7 +246,42 @@ def acoustic_support(level, hits):
     return [.8 * (min(0, a) if v < .15 else a) for a, v in zip(x, level)]
 
 
-def rallies(motion, duration, level, hits=()):
+def recover_short(clips, level, visual_short, hits):
+    """Look in empty gaps for a brief return of play after a ready stance."""
+    from bisect import bisect_left, bisect_right
+    extra, j = [], 0
+    gap = LULL / FPS
+    for x, y in division(visual_short, SHORT_CHANGE / 4):
+        if y - x >= 3.5 * FPS or x < 2 * FPS:
+            continue
+        a, b = x / FPS, y / FPS
+        while j < len(clips) and clips[j][1] + gap <= a:
+            j += 1
+        if (j < len(clips) and clips[j][0] < b + gap) or (extra and extra[-1][1] + gap > a):
+            continue
+        ready = level[x-2*FPS:x]
+        strong = sum(visual_short[x:y]) >= CHANGE
+        if min(ready) > 0 or (not strong and sum(v <= 0 for v in ready) < FPS):
+            continue
+        peak = max(level[x:y])
+        if peak < .2:
+            continue
+        # A dead serve can be quiet. Look for an immediate return to rest,
+        # or two distinct impacts in the padded clip if sound is reliable.
+        after = level[y:y+FPS]
+        settled = len(after) == FPS and sum(after) / FPS < .15
+        first, last = bisect_left(hits, a - 1.5), bisect_right(hits, b + 1.5)
+        pair = last - first >= 2
+        if settled or pair:
+            if pair:
+                # Leave room for the serve and the shuttle's last flight.
+                a = min(a, hits[first] + 1)
+                b = max(b, hits[last-1] - .75)
+            extra.append([a, b, True])
+    return sorted(clips + extra) if extra else clips
+
+
+def rallies(motion, duration, level, hits=None):
     """[start, end, sure] where movement looks like play rather than like walking or waiting."""
     n, scores, short = len(motion), [], []
     if not n:
@@ -259,7 +295,8 @@ def rallies(motion, duration, level, hits=()):
             other += short_weight * value
         scores.append(score)
         short.append(other)
-    support = acoustic_support(level, hits)
+    visual_short = short
+    support = acoustic_support(level, hits) if hits else None
     if support:
         visual = segments(scores, short, level)
         scores = [a+b for a, b in zip(scores, support)]
@@ -275,6 +312,8 @@ def rallies(motion, duration, level, hits=()):
             if b-a <= 2 and not (j < len(visual) and visual[j][2] and
                                 visual[j][0] < b and visual[j][1]-visual[j][0] < 3.5):
                 clip[2] = False
+    if hits is not None:
+        clips = recover_short(clips, level, visual_short, hits if support else ())
     for k, clip in enumerate(clips):  # Some room before the serve and after the point.
         a, b, _ = clip
         clip[0] = max(0, a - 1.5)
@@ -308,7 +347,7 @@ def segments(scores, short, level):
     return clips
 
 
-def find(motion, hits, duration, court):
+def find(motion, hits, duration, court, cues=None):
     """[start, end, sure] of every rally. The review lists the others too, but does not select them."""
     level = levels(motion)
     if not court:
@@ -336,7 +375,10 @@ def find(motion, hits, duration, court):
                 if min(x, b) - a >= 2.5:
                     result.append([a, min(x, b), not clips])
                 a = max(a, y)
-    return opening(sorted(result))
+    result = opening(sorted(result))
+    if cues and len(cues.get("flow", [])) == len(level):
+        align_serves(result, level, hits, cues)
+    return result
 
 
 def opening(clips):
@@ -344,3 +386,73 @@ def opening(clips):
     if sum(clip[2] for clip in clips) >= MATCH and clips[0][0] < .5 and clips[0][1] < OPENING:
         clips[0][2] = False
     return clips
+
+# Sparse block matching on a 64 by 36 court. Vectors are image displacements,
+# not physical measurements of the players. Only the eight busiest blocks vote.
+GRID = [x + 64*y for y in range(5, 31, 5) for x in range(5, 59, 5)]
+PATCH = [x + 64*y for y in (-2, 0, 2) for x in (-2, 0, 2)]
+SHIFTS = sorted([(x, y, x + 64*y) for y in range(-2, 3) for x in range(-3, 4) if x or y],
+                key=lambda t: t[0]**2 + t[1]**2)
+
+
+def block_flow(prev, frame, last):
+    active = []
+    for p in GRID:
+        cost = sum(abs(prev[p+i] - frame[p+i]) for i in PATCH)
+        if cost > 100:
+            active.append((cost, p))
+    speed = accel = turns = 0
+    vectors = {}
+    for cost, p in sorted(active, reverse=True)[:8]:
+        patch = [(p+i, prev[p+i]) for i in PATCH]
+        best, dx, dy = cost, 0, 0
+        for x, y, off in SHIFTS:
+            loss = 0
+            for i, value in patch:
+                loss += abs(frame[i+off] - value)
+                if loss >= best:
+                    break
+            if loss < best:
+                best, dx, dy = loss, x, y
+        if best > .7 * cost:
+            continue
+        vectors[p] = (dx, dy)
+        a, b = last.get(p, (0, 0))
+        speed += hypot(dx, dy)
+        accel += hypot(dx-a, dy-b)
+        turns += int(dx*a + dy*b < 0)
+    return vectors, (speed, accel, turns)
+
+
+def align_serves(clips, level, hits, cues):
+    """Nudge a start towards a clear rise in play. Leave the point decision alone."""
+    from bisect import bisect_left
+    flow = cues["flow"]
+    if len(flow) < 10 * FPS or not clips:
+        return
+    scale = [max(1, percentile(sorted(col), .9)) for col in zip(*flow)]
+    activity = [.3*v + .1*s/scale[0] + .6*a/scale[1] + .1*t/scale[2]
+                for v, (s, a, t) in zip(level, flow)]
+    reliable = acoustic_support(level, hits) is not None
+    if reliable:
+        for i, strength in cues.get("sharp", {}).items():
+            if 0 <= i < len(activity):
+                activity[i] += .12 * strength
+    span = 7
+    for k, clip in enumerate(clips):
+        a, b, sure = clip
+        if not sure or b-a < 4 or a <= 0:
+            continue
+        best, onset = .35, None
+        for i in range(max(span, int(a*FPS)), min(len(level)-span, int(min(a+4, b-1)*FPS))):
+            rise = (sum(activity[i:i+span]) - sum(activity[i-span:i])) / span
+            if rise > best + 1e-9:
+                best, onset = rise, i / FPS
+        if onset is None:
+            continue
+        target = onset - 2
+        if target > a and reliable:
+            j = bisect_left(hits, a-1.5)
+            if j < len(hits) and hits[j] <= a+1.5:
+                continue
+        clip[0] = max(clips[k-1][1] if k else 0, a-.5, min(a+.4, target))

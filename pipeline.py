@@ -15,7 +15,7 @@ from threading import Event, Thread
 import time
 import uuid
 
-from detector import find, impacts, FPS
+from detector import find, impacts, FPS, block_flow
 from language import tr
 from rallies import clip_names
 
@@ -82,7 +82,7 @@ def writable(folder):
         return False
 
 
-def run(source, args, stop, consume=None, probe=False, patience=None):
+def run(source, args, stop, consume=None, probe=False, patience=None, frame_size=0):
     """consume(line) gets every line that FFmpeg prints. patience: seconds without a line until FFmpeg counts as stuck."""
     if stop.is_set():
         raise Cancelled
@@ -107,7 +107,8 @@ def run(source, args, stop, consume=None, probe=False, patience=None):
             watch = Thread(target=guard, daemon=True)
             watch.start()
             try:
-                for line in proc.stdout:
+                stream = iter(lambda: proc.stdout.read(frame_size), b"") if frame_size else proc.stdout
+                for line in stream:
                     silent[0] = 0
                     if consume:
                         consume(line)
@@ -226,7 +227,7 @@ class Pace:
         self.report(self.low + (self.high - self.low) * share, text)
 
 
-def analyze(source, stop, report, court=None, info=None):
+def analyze(source, stop, report, court=None, info=None, cues=None):
     """Movement at 5 Hz, racket hit times and duration.
 
     With a marked court, only stronger impacts are kept. The detector checks
@@ -254,7 +255,24 @@ def analyze(source, stop, report, court=None, info=None):
         def measure(hardware, text, with_audio=True):
             motion, pace = [], Pace(report, text, duration, 0, 58)
 
+            previous, small, vectors = None, None, {}
+            track = bool(court) and cues is not None
+            if track:
+                cues["flow"] = []
+
             def video(line):
+                nonlocal previous, small, vectors
+                if track:
+                    if len(line) != MASK_W * MASK_H:
+                        raise RuntimeError(tr("No readable video frames."))
+                    thumb = b"".join(line[i+2:i+MASK_W:4] for i in range(2*MASK_W, len(line), 4*MASK_W))
+                    vectors, values = block_flow(small or thumb, thumb, vectors)
+                    cues["flow"].append(values)
+                    diff = sum(abs(a-b) for a, b in zip(previous, line)) if previous else 0
+                    motion.append(float(format(diff / len(line), ".6g")) / share)
+                    previous, small = line, thumb
+                    pace.at(len(motion) / FPS)
+                    return
                 if line.startswith(b"lavfi.signalstats.YDIF="):
                     motion.append(float(line.split(b"=")[1]) / share)
                     pace.at(len(motion) / FPS)
@@ -263,7 +281,8 @@ def analyze(source, stop, report, court=None, info=None):
                      + crop + f"scale={MASK_W}:{MASK_H}:flags=fast_bilinear,format=yuv420p")
             if court:
                 chain += "[v];[v][1:v]blend=c0_mode=multiply:c1_mode=normal:c2_mode=normal"
-            chain += ",signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-:direct=1[out]"
+            chain += (",extractplanes=y[out]" if track else
+                      ",signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-:direct=1[out]")
             # More threads make the graphics decoder no faster, but hold many 4K pictures in memory.
             args = (["-hwaccel", "d3d11va", "-hwaccel_output_format", "d3d11", "-threads", "2"] if hardware else
                     ["-threads", str(min(16, max(1, (os.cpu_count() or 2) - 1)))])
@@ -271,13 +290,13 @@ def analyze(source, stop, report, court=None, info=None):
             if court:
                 args += ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{MASK_W}x{MASK_H}",
                          "-i", str(mask)]
-            args += ["-filter_complex", chain, "-map", "[out]", "-f", "null", "-"]
+            args += ["-filter_complex", chain, "-map", "[out]", "-f", "rawvideo" if track else "null", "-"]
             if info["audio"] and with_audio:
                 # Same pass, so a large recording is read from disk only once.
                 args += ["-map", "0:a:0", "-ac", "1", "-af", "aresample=8000,highpass=f=1700",
                          "-f", "s16le", "-y", str(sound)]
             try:
-                return motion, run(source, args, stop, video, patience=SILENCE)
+                return motion, run(source, args, stop, video, patience=SILENCE, frame_size=MASK_W*MASK_H if track else 0)
             except RuntimeError:
                 if not (court and info["audio"] and with_audio and not hardware):
                     raise
@@ -305,7 +324,15 @@ def analyze(source, stop, report, court=None, info=None):
             raise ValueError(tr("No readable video frames."))
         report(59, tr("Listening for racket hits"))
         levels = loudness(sound, stop) if sound.exists() else []
-    return motion, impacts(levels, bool(court)), duration
+    hits = impacts(levels, bool(court))
+    if court and cues is not None:
+        # Contrast between each attack and its next 80 ms of decay.
+        cues["sharp"] = {}
+        for t in hits:
+            i = round(t*50)
+            tail = levels[i+1:i+5]
+            cues["sharp"][round(t*FPS)] = min(3, levels[i] / max(1, sum(tail)/len(tail)))
+    return motion, hits, duration
 
 
 def loudness(path, stop):
@@ -324,8 +351,9 @@ def loudness(path, stop):
 def split(source, stop=None, report=lambda percent, status: None, court=None, fast=True):
     source = Path(source).resolve()
     stop = stop or Event()
-    motion, hits, duration = analyze(source, stop, report, court)
-    clips = [[a, b] for a, b, sure in find(motion, hits, duration, court) if sure]
+    cues = {}
+    motion, hits, duration = analyze(source, stop, report, court, cues=cues)
+    clips = [[a, b] for a, b, sure in find(motion, hits, duration, court, cues) if sure]
     return export(source, clips, stop, report, fast)
 
 

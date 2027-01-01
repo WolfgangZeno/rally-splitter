@@ -1,5 +1,12 @@
 # Version history
 
+## 1.5.0 (2027-01-01)
+
+Windows and web
+- Mark the court to refine rally starts using changes in movement speed and direction, plus the sound of racket hits. Clip endings stay the same.
+- With a marked court, the detector checks gaps for brief rallies that follow a quiet ready position.
+  A short exchange can still be found when the microphone misses a hit.
+
 ## 1.4.3 (2027-01-01)
 
 Windows and web

@@ -349,8 +349,9 @@ class App:
                     if court is None:
                         self.events.put(("idle", None, None))
                         return
-                motion, hits, duration = analyze(Path(path), self.stop, self.report, court, info)
-                clips = find(motion, hits, duration, court)
+                cues = {}
+                motion, hits, duration = analyze(Path(path), self.stop, self.report, court, info, cues)
+                clips = find(motion, hits, duration, court, cues)
                 if check or (expected and expected != sum(clip[2] for clip in clips)):
                     detected = [tuple(clip) for clip in clips]
                     clips, rows = self.ask("review", (Path(path), clips, info, base, None))
@@ -419,8 +420,9 @@ class App:
             try:
                 court = self.ask("court", (path, info["duration"]))
                 if court is not None:
-                    motion, hits, duration = analyze(path, self.stop, self.report, court, info)
-                    found = [tuple(clip) for clip in find(motion, hits, duration, court)]
+                    cues = {}
+                    motion, hits, duration = analyze(path, self.stop, self.report, court, info, cues)
+                    found = [tuple(clip) for clip in find(motion, hits, duration, court, cues)]
                     data = feedback.report(motion, hits, duration, court, found, rows, manual=True)
             except Cancelled:
                 pass

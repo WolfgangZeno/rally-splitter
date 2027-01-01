@@ -474,6 +474,40 @@ class Tests(unittest.TestCase):
                         if not fast:
                             self.assertEqual(probe(clip, Event())["codec"], "h264")
 
+    def test_flow_reversal(self):
+        from detector import block_flow
+        import random
+        rng = random.Random(7)
+        frame = bytes(rng.randrange(256) for _ in range(64*36))
+        shifted = bytes(1) + frame[:-1]
+        vectors, (speed, _, _) = block_flow(frame, shifted, {})
+        self.assertGreater(speed, 0)
+        _, (speed, acceleration, turns) = block_flow(shifted, frame, vectors)
+        self.assertGreater(turns, 0)
+        self.assertGreater(acceleration, speed)
+
+    def test_serve_adjustment(self):
+        from detector import align_serves
+        level = [0]*20 + [1]*40 + [0]*40
+        cues = {"flow": [(3*v, 4*v, 0) for v in level]}
+        clips = [[1., 10., True], [11., 18., False]]
+        align_serves(clips, level, [], cues)
+        self.assertEqual(clips, [[1.4, 10., True], [11., 18., False]])
+
+    def test_short_rally_in_gap(self):
+        from detector import recover_short
+        weak = [-1]*20 + [.2]*7 + [-1]*15
+        level = [-.1]*20 + [.35]*7 + [.1]*15
+        expected = [[4, 5.4, True]]
+        self.assertEqual(recover_short([], level, weak, []), expected)
+        walking = level[:27] + [.5]*15
+        self.assertFalse(recover_short([], walking, weak, [4.1]))
+        self.assertEqual(recover_short([], walking, weak, [4.1, 5.2]), expected)
+        self.assertFalse(recover_short([], [.3]*42, weak, [4.1, 5.2]))
+        self.assertFalse(recover_short([], [0]*42, weak, [4.1, 5.2]))
+        existing = [[3, 10, True]]
+        self.assertEqual(recover_short(existing, level, weak, [4.1, 5.2]), existing)
+
     def test_marked_court_sound(self):
         from detector import acoustic_support
         levels = [0] * 500
@@ -497,7 +531,10 @@ class Tests(unittest.TestCase):
                 "-f", "lavfi", "-i", "aevalsrc='if(lt(mod(t,1),.02)*gt(t,.5),.5*sin(2*PI*3000*t),0)':d=8", "-c:a", "aac")
             motion, hits, duration = analyze(source, Event(), lambda *a: None)
             self.assertEqual([round(t) for t in hits], [1, 2, 3, 4, 5, 6, 7])
-            _, strong, _ = analyze(source, Event(), lambda *a: None, [(0,0),(1,0),(1,1),(0,1)])
+            cues = {}
+            motion, strong, _ = analyze(source, Event(), lambda *a: None, [(0,0),(1,0),(1,1),(0,1)], cues=cues)
+            self.assertEqual(len(motion), len(cues["flow"]))
+            self.assertTrue(cues["sharp"])
             self.assertGreaterEqual(len(strong), 4)
             self.assertTrue(set(strong) <= set(hits))
             for fast in (True, False):
