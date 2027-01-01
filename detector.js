@@ -226,6 +226,37 @@ function acousticSupport(level, hits) {
   return xy > .1 * Math.sqrt(xx * yy) ? envelope : null;
 }
 
+// Only search gaps outside detected play. A quiet serve can produce no audible impact.
+function recoverShort(clips, level, visualShort, hits) {
+  const extra = [], gap = LULL / FPS;
+  let j = 0, first = 0;
+  for (const [x, y] of division(visualShort, SHORT_CHANGE / 4)) {
+    if (y - x >= 3.5 * FPS || x < 2 * FPS) continue;
+    let a = x / FPS, b = y / FPS;
+    while (j < clips.length && clips[j][1] + gap <= a) j++;
+    if ((j < clips.length && clips[j][0] < b + gap) ||
+        (extra.length && extra.at(-1)[1] + gap > a)) continue;
+    const ready = level.slice(x - 2 * FPS, x);
+    const strong = visualShort.slice(x, y).reduce((s, v) => s + v, 0) >= CHANGE;
+    if (Math.min(...ready) > 0 || (!strong && ready.filter(v => v <= 0).length < FPS)) continue;
+    if (Math.max(...level.slice(x, y)) < .2) continue;
+    const after = level.slice(y, y + FPS);
+    const settled = after.length === FPS && after.reduce((s, v) => s + v, 0) / FPS < .15;
+    while (first < hits.length && hits[first] < a - 1.5) first++;
+    let last = first;
+    while (last < hits.length && hits[last] <= b + 1.5) last++;
+    const pair = last - first >= 2;
+    if (settled || pair) {
+      if (pair) {
+        a = Math.min(a, hits[first] + 1);
+        b = Math.max(b, hits[last - 1] - .75);
+      }
+      extra.push([a, b, true]);
+    }
+  }
+  return extra.length ? clips.concat(extra).sort((a, b) => a[0] - b[0]) : clips;
+}
+
 // [start, end, sure] where movement looks like play rather than like walking or waiting.
 function findPlay(motion, duration, level, hits) {
   const n = motion.length, scores = [], short = [];
@@ -245,9 +276,9 @@ function findPlay(motion, duration, level, hits) {
     scores.push(score);
     short.push(other);
   }
-  const support = acousticSupport(level, hits);
+  const support = hits && acousticSupport(level, hits);
   const visual = segments(scores, short, level);
-  const clips = support ? segments(scores.map((v, i) => v + support[i]),
+  let clips = support ? segments(scores.map((v, i) => v + support[i]),
     short.map((v, i) => v + support[i]), level) : visual;
   if (support) {
     let j = 0;
@@ -258,6 +289,7 @@ function findPlay(motion, duration, level, hits) {
           visual[j][0] < b && visual[j][1] - visual[j][0] < 3.5)) clip[2] = false;
     }
   }
+  if (hits) clips = recoverShort(clips, level, short, support ? hits : []);
   clips.forEach((clip, k) => {
     const [a, b] = clip, before = clips[k - 1];
     clip[0] = Math.max(0, a - 1.5);
@@ -275,8 +307,8 @@ function findPlay(motion, duration, level, hits) {
 }
 
 // [start, end, sure] of every rally.
-export function find(motion, hits, duration, court) {
-  const level = levels(motion), play = findPlay(motion, duration, level, court ? hits : []);
+export function find(motion, hits, duration, court, cues = null) {
+  const level = levels(motion), play = findPlay(motion, duration, level, court ? hits : null);
   if (!court) {
     const clips = [];
     for (const [a, b] of detect(motion, hits, duration)) {
@@ -301,7 +333,9 @@ export function find(motion, hits, duration, court) {
       }
     }
   }
-  return opening(result.sort((p, q) => p[0] - q[0] || p[1] - q[1]));
+  opening(result.sort((p, q) => p[0] - q[0] || p[1] - q[1]));
+  if (cues?.flow?.length === level.length) alignServes(result, level, hits, cues);
+  return result;
 }
 
 // Players who walk onto the court after starting the camera are not a rally.
@@ -373,4 +407,68 @@ export function courtMask(court, width, height) {
   }
   if (count < .05 * mask.length) throw new Error('The marked court is too small.');
   return { box: [left, top, w, h], mask, share: count / mask.length };
+}
+
+// Sparse block matching on a 64 by 36 crop, as in detector.py.
+const shifts = [], patch = [];
+for (let y = -2; y <= 2; y++) for (let x = -3; x <= 3; x++)
+  if (x || y) shifts.push([x, y, x + 64*y]);
+shifts.sort(([x,y], [a,b]) => x*x + y*y - a*a - b*b);
+for (const y of [-2, 0, 2]) for (const x of [-2, 0, 2]) patch.push(x + 64*y);
+
+export function blockFlow(prev, frame, last) {
+  const active = [], vectors = new Map();
+  let speed = 0, accel = 0, turns = 0;
+  for (let y = 5; y < 31; y += 5) for (let x = 5; x < 59; x += 5) {
+    const p = x + 64*y;
+    let cost = 0;
+    for (const i of patch) cost += Math.abs(prev[p+i] - frame[p+i]);
+    if (cost > 100) active.push([cost, p]);
+  }
+  active.sort((a,b) => b[0]-a[0] || b[1]-a[1]);
+  for (const [cost,p] of active.slice(0,8)) {
+    let best = cost, dx = 0, dy = 0;
+    for (const [x,y,off] of shifts) {
+      let loss = 0;
+      for (const i of patch) {
+        loss += Math.abs(frame[p+i+off] - prev[p+i]);
+        if (loss >= best) break;
+      }
+      if (loss < best) { best = loss; dx = x; dy = y; }
+    }
+    if (best > .7 * cost) continue;
+    vectors.set(p,[dx,dy]);
+    const [a,b] = last.get(p) ?? [0,0];
+    speed += Math.hypot(dx,dy);
+    accel += Math.hypot(dx-a,dy-b);
+    if (dx*a + dy*b < 0) turns++;
+  }
+  return [vectors,[speed,accel,turns]];
+}
+
+function alignServes(clips, level, hits, cues) {
+  const {flow, sharp} = cues;
+  if (flow.length < 10*FPS || !clips.length) return;
+  const scale = [0,1,2].map(j => Math.max(1, percentile(sorted(flow.map(row => row[j])), .9)));
+  const activity = flow.map(([s,a,t],i) =>
+    .3*level[i] + .1*s/scale[0] + .6*a/scale[1] + .1*t/scale[2]);
+  const reliable = acousticSupport(level, hits);
+  if (reliable) for (const [i,v] of sharp) if (i < activity.length) activity[i] += .12*v;
+  const span = 7, sum = xs => xs.reduce((a,b) => a+b, 0);
+  let j = 0;
+  clips.forEach((clip,k) => {
+    const [a,b,sure] = clip;
+    if (!sure || b-a < 4 || a <= 0) return;
+    let best = .35, onset = null;
+    const end = Math.min(level.length-span, Math.trunc(Math.min(a+4,b-1)*FPS));
+    for (let i = Math.max(span,Math.trunc(a*FPS)); i < end; i++) {
+      const rise = (sum(activity.slice(i,i+span))-sum(activity.slice(i-span,i)))/span;
+      if (rise > best + 1e-9) { best = rise; onset = i/FPS; }
+    }
+    if (onset === null) return;
+    const target = onset - 2;
+    while (j < hits.length && hits[j] < a-1.5) j++;
+    if (target > a && reliable && j < hits.length && hits[j] <= a+1.5) return;
+    clip[0] = Math.max(k ? clips[k-1][1] : 0, a-.5, Math.min(a+.4,target));
+  });
 }

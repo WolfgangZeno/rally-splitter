@@ -1,7 +1,7 @@
 // Reads, measures and cuts the video on the phone. Nothing is uploaded.
 import { Input, Output, ALL_FORMATS, BlobSource, EncodedPacketSink, VideoSampleSink, BufferTarget,
   StreamTarget, Mp4OutputFormat, EncodedVideoPacketSource, EncodedAudioPacketSource } from './mediabunny.min.mjs';
-import { FPS, courtMask } from './detector.js';
+import { FPS, courtMask, blockFlow } from './detector.js';
 
 const W = 256, H = 144;
 let input, video, audio, duration, rotation, stopped = false;
@@ -34,12 +34,24 @@ const jobs = {
     let motion = [], told = performance.now();
     let held = null, slot = 0, previous = null;
     const again = Math.max(0, from - 1);  // The slot before is measured again, because changes need two pictures.
+    let small = null, vectors = new Map();
     const measure = async () => {
       const luma = await sample(held, bx, by, bw, bh);
       let sum = 0;
       if (previous) for (let i = 0; i < luma.length; i++) if (!mask || mask[i]) sum += Math.abs(luma[i] - previous[i]);
       previous = luma;
-      return sum / luma.length / share;
+      const diff = sum / luma.length / share;
+      if (!area) return diff;
+      const thumb = new Uint8Array(64*36);
+      let k = 0;
+      for (let y = 2; y < H; y += 4) for (let x = 2; x < W; x += 4) {
+        const i = y*W+x;
+        thumb[k++] = mask[i] ? luma[i] : 0;
+      }
+      const [next, row] = blockFlow(small ?? thumb, thumb, vectors);
+      small = thumb;
+      vectors = next;
+      return [diff, row];
     };
     let sent = 0;
     const values = () => {  // New values since the last call, without the one that was measured again.

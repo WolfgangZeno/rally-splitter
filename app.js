@@ -7,7 +7,7 @@ const video = $('video'), seek = $('seek');
 // The court on the floor: far left, far right, near right, near left. The height of a player with the arm up
 // is 1.9 m, in widths of a court of 6.1 m.
 const START = [[.3, .55], [.7, .55], [.92, .95], [.08, .95]], TALL = .31;
-const VERSION = 'rally-11';  // As in sw.js.
+const VERSION = 'rally-13';  // As in sw.js.
 let report = null, untouched = '';  // What the detector found (null: marked by hand), and the list before any correction.
 let corners = START.map(p => [...p]), heights = [TALL, TALL], info = null, source = '', name = '';
 let rallies = [], chosen = 0, history = [], made = null, ready = [], playUntil = null, lock = null, busy = false;
@@ -284,13 +284,15 @@ $('find').onclick = async () => {
   try {
     await run('Watching the court', async () => {
       const share = !info.hasSound ? 1 : .9;
-      const motion = await watch(court, share);
+      const samples = await watch(court, share);
+      const motion = court ? samples.map(r => r[0] ?? 0) : samples;
+      const cues = court ? {flow: samples.map(r => r[1] ?? [0,0,0]), sharp: new Map()} : null;
       let hits = [];
       if (share < 1) {
-        try { hits = await listen(!!court); }
+        try { hits = await listen(cues); }
         catch (error) { if (!court || cancelled || error.stopped) throw error; }
       }
-      globalThis.signals = { motion, hits, rallies: find(motion, hits, info.duration, !!court) };  // For test_web.py.
+      globalThis.signals = { motion, hits, rallies: find(motion, hits, info.duration, !!court, cues) };  // For test_web.py.
       rallies = globalThis.signals.rallies.map(([a, b, sure]) => ({ a, b, keep: sure }));
       report = { court: !!court, ...globalThis.signals };
       untouched = plain();
@@ -377,7 +379,7 @@ function resample(sound, from, to, offset, length) {
 }
 
 // Racket hits: level of the sound above 1700 Hz in 20 ms blocks at 8 kHz.
-async function listen(court) {
+async function listen(cues) {
   $('busy-text').textContent = tr('Listening for racket hits');
   const began = performance.now();
   const RATE = 8000, PART = 30, levels = [];
@@ -409,7 +411,13 @@ async function listen(court) {
     $('bar').value = .9 + .1 * to / info.duration;
     note(to / info.duration, began);
   }
-  return impacts(levels, court);
+  const hits = impacts(levels, !!cues);
+  if (cues) for (const t of hits) {
+    const i = Math.round(t*50), tail = levels.slice(i+1,i+5);
+    const decay = tail.reduce((a,b) => a+b, 0) / tail.length;
+    cues.sharp.set(Math.round(t*5), Math.min(3, levels[i]/Math.max(1,decay)));
+  }
+  return hits;
 }
 
 // ---- Review ----
