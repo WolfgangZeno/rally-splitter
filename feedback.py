@@ -46,7 +46,7 @@ def report(motion, hits, duration, court, detected, rows, manual=False):
     return {"format": 1, "id": secrets.token_hex(16), "consent": CONSENT, "app": VERSION,
             "platform": "windows manual" if manual else "windows",
             "duration": number(duration), "court": bool(court),
-            "motion": [number(v) for v in motion], "hits": [number(v) for v in hits],
+            "motion": [number(v) for v in motion], "hits": [] if court else [number(v) for v in hits],
             "detected": [[number(a), number(b), bool(sure)] for a, b, sure in detected],
             "final": [{"start": number(r["start"]), "end": number(r["end"]), "selected": bool(r["keep"]),
                        "start_set": bool(r["a_set"]), "end_set": bool(r["b_set"])} for r in rows],

@@ -17,7 +17,7 @@ function pyRound(x) {
   return rest < .5 ? low : rest > .5 ? low + 1 : low % 2 ? low + 1 : low;
 }
 
-export function impacts(levels) {
+export function impacts(levels, court = false) {
   const events = [];
   for (let i = 5; i < levels.length - 2; i++) {
     const peak = levels[i];
@@ -25,6 +25,11 @@ export function impacts(levels) {
     if (events.length && i / 50 - events.at(-1) < .20) continue;
     const floor = median(levels.slice(Math.max(0, i - 20), i - 1));
     if (peak > 3.2 * Math.max(10, floor)) events.push(i / 50);
+  }
+  if (court && events.length) {
+    const power = t => levels[pyRound(t * 50)];
+    const cutoff = percentile(sorted(events.map(power)), .5);
+    return events.filter(t => power(t) >= cutoff);
   }
   return events;
 }
@@ -105,11 +110,20 @@ export function refine(clips, hits) {
 }
 
 // ---- Marked court ---- See detector.py.
-const BASE = -2.947, SHORT_BASE = -2.078, FAVOUR = 1.2, CHANGE = 4, SHORT_FAVOUR = .6, SHORT_CHANGE = 2;
+const BASE = -1.757, SHORT_BASE = -1.09, FAVOUR = 1.2, CHANGE = 4, SHORT_FAVOUR = .6, SHORT_CHANGE = 2;
 const SHORTEST = 4, LONGEST = 40, LULL = 12, BREAK = 20, OPENING = 10, MATCH = 5;
-const CLUES = [[0, 1, 'mean', .454, .418], [1, 6, 'mean', 1.136, 1.314], [6, 16, 'mean', .387, .317],
-  [-5, 0, 'mean', .772, .747], [-15, -5, 'mean', .501, .064], [-10, 1, 'min', -1.506, -2.139],
-  [1, 11, 'min', 1.15, 1.405], [-30, 0, 'mean', -1.393, -1.518], [0, 30, 'mean', 3.456, 2.816]];
+const CLUES = [
+  [0, 1, 'mean', 0.603, 0.543],
+  [1, 6, 'mean', 1.401, 1.519],
+  [6, 16, 'mean', 0.754, 0.615],
+  [-5, 0, 'mean', 0.582, 0.591],
+  [-15, -5, 'mean', 0.224, -0.216],
+  [-10, 1, 'min', -1.514, -2.106],
+  [1, 11, 'min', -0.569, -0.192],
+  [-30, 0, 'mean', -1.344, -1.385],
+  [0, 30, 'mean', 5.091, 4.4],
+  [0, 27, 'std', -5.861, -5.184],
+];
 
 function division(scores, change) {
   const n = scores.length, total = [0], best = [0], came = [null], clips = [];
@@ -176,36 +190,93 @@ function point(level, start, end) {
   return Math.min(end, found);
 }
 
+function segments(scores, short, level) {
+  const parts = division(short, SHORT_CHANGE);
+  const main = division(scores, CHANGE), extra = [];
+  let j = 0;
+  for (const [x, y] of parts) {
+    while (j < main.length && main[j][1] + LULL <= x) j++;
+    if ((j === main.length || y + LULL <= main[j][0]) && y - x < 3.5 * FPS &&
+        short.slice(x, y).reduce((a, b) => a + b, 0) >= CHANGE) extra.push([x, y]);
+  }
+  return main.concat(extra).sort((a, b) => a[0] - b[0]).flatMap(clip => divide(clip, parts, level, scores))
+    .map(([x, y, sure]) => [x / FPS, y / FPS, sure]);
+}
+
+function acousticSupport(level, hits) {
+  const n = level.length, radius = 2 * FPS;
+  if (hits.length < 6 || !n) return null;
+  const envelope = new Float64Array(n);
+  for (const hit of hits) {
+    const i = pyRound(hit * FPS);
+    for (let j = Math.max(0, i - radius + 1); j < Math.min(n, i + radius); j++)
+      envelope[j] = Math.max(envelope[j], 1 - Math.abs(i - j) / radius);
+  }
+  const mean = envelope.reduce((a, b) => a + b, 0) / n;
+  if (mean <= .03 || mean >= .85) return null;
+  const baseline = level.reduce((a, b) => a + b, 0) / n;
+  let xx = 0, yy = 0, xy = 0;
+  for (let i = 0; i < n; i++) {
+    const a = envelope[i] - mean, b = level[i] - baseline;
+    xx += a * a;
+    yy += b * b;
+    xy += a * b;
+    envelope[i] = .8 * (level[i] < .15 ? Math.min(0, a) : a);
+  }
+  return xy > .1 * Math.sqrt(xx * yy) ? envelope : null;
+}
+
 // [start, end, sure] where movement looks like play rather than like walking or waiting.
-function findPlay(motion, duration, level) {
+function findPlay(motion, duration, level, hits) {
   const n = motion.length, scores = [], short = [];
   if (!n) return [];
   for (let i = 0; i < n; i++) {
     let score = BASE + FAVOUR, other = SHORT_BASE + SHORT_FAVOUR;
     for (const [first, last, how, weight, shortWeight] of CLUES) {
       const part = level.slice(Math.max(0, Math.min(n - 1, i + first)), Math.max(1, Math.min(n, i + last)));
-      const value = how === 'min' ? Math.min(...part) : part.reduce((sum, v) => sum + v, 0) / part.length;
+      let value = how === 'min' ? Math.min(...part) : part.reduce((sum, v) => sum + v, 0) / part.length;
+      if (how === 'std') {
+        const mean = value;
+        value = Math.sqrt(part.reduce((sum, v) => sum + (v - mean) ** 2, 0) / part.length);
+      }
       score += weight * value;
       other += shortWeight * value;
     }
     scores.push(score);
     short.push(other);
   }
-  const parts = division(short, SHORT_CHANGE);
-  const clips = division(scores, CHANGE).flatMap(clip => divide(clip, parts, level, scores))
-    .map(([x, y, sure]) => [x / FPS, y / FPS, sure]);
+  const support = acousticSupport(level, hits);
+  const visual = segments(scores, short, level);
+  const clips = support ? segments(scores.map((v, i) => v + support[i]),
+    short.map((v, i) => v + support[i]), level) : visual;
+  if (support) {
+    let j = 0;
+    for (const clip of clips) {
+      const [a, b] = clip;
+      while (j < visual.length && visual[j][1] <= a) j++;
+      if (b - a <= 2 && !(j < visual.length && visual[j][2] &&
+          visual[j][0] < b && visual[j][1] - visual[j][0] < 3.5)) clip[2] = false;
+    }
+  }
   clips.forEach((clip, k) => {
     const [a, b] = clip, before = clips[k - 1];
     clip[0] = Math.max(0, a - 1.5);
     if (k && before[1] > clip[0]) before[1] = clip[0] = before[1] - 1.5 + .5 * (a - before[1] + 1.5);
     clip[1] = Math.min(duration, b + 1.5);
   });
+  clips.forEach((clip, k) => {
+    const limit = Math.min(clip[1] + 2, clips[k + 1]?.[0] ?? duration);
+    let i = Math.trunc(clip[1] * FPS);
+    while (i >= 2 && i < level.length && i / FPS < limit && Math.min(...level.slice(i - 2, i + 1)) > .6) {
+      clip[1] = Math.min(limit, ++i / FPS);
+    }
+  });
   return clips;
 }
 
 // [start, end, sure] of every rally.
 export function find(motion, hits, duration, court) {
-  const level = levels(motion), play = findPlay(motion, duration, level);
+  const level = levels(motion), play = findPlay(motion, duration, level, court ? hits : []);
   if (!court) {
     const clips = [];
     for (const [a, b] of detect(motion, hits, duration)) {

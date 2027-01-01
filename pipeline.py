@@ -229,8 +229,8 @@ class Pace:
 def analyze(source, stop, report, court=None, info=None):
     """Movement at 5 Hz, racket hit times and duration.
 
-    With a marked court only movement inside it counts. Sound is then ignored,
-    because hits on the neighbouring courts cannot be told apart."""
+    With a marked court, only stronger impacts are kept. The detector checks
+    whether their timing agrees with movement inside that court."""
     report(0, tr("Reading video details"))
     info = info or probe(source, stop)
     duration = info["duration"]
@@ -251,7 +251,7 @@ def analyze(source, stop, report, court=None, info=None):
             mask.write_bytes(pixels + b"\x80" * (MASK_W * MASK_H // 2))
             crop = f"crop=iw*{w:.5f}:ih*{h:.5f}:iw*{x:.5f}:ih*{y:.5f},"
 
-        def measure(hardware, text):
+        def measure(hardware, text, with_audio=True):
             motion, pace = [], Pace(report, text, duration, 0, 58)
 
             def video(line):
@@ -272,11 +272,18 @@ def analyze(source, stop, report, court=None, info=None):
                 args += ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{MASK_W}x{MASK_H}",
                          "-i", str(mask)]
             args += ["-filter_complex", chain, "-map", "[out]", "-f", "null", "-"]
-            if info["audio"] and not court:
+            if info["audio"] and with_audio:
                 # Same pass, so a large recording is read from disk only once.
                 args += ["-map", "0:a:0", "-ac", "1", "-af", "aresample=8000,highpass=f=1700",
                          "-f", "s16le", "-y", str(sound)]
-            return motion, run(source, args, stop, video, patience=SILENCE)
+            try:
+                return motion, run(source, args, stop, video, patience=SILENCE)
+            except RuntimeError:
+                if not (court and info["audio"] and with_audio and not hardware):
+                    raise
+                # Broken audio must not prevent court detection.
+                sound.unlink(missing_ok=True)
+                return measure(False, text, with_audio=False)
 
         motion, text = [], tr("Watching the court")
         report(0, text)
@@ -298,7 +305,7 @@ def analyze(source, stop, report, court=None, info=None):
             raise ValueError(tr("No readable video frames."))
         report(59, tr("Listening for racket hits"))
         levels = loudness(sound, stop) if sound.exists() else []
-    return motion, impacts(levels), duration
+    return motion, impacts(levels, bool(court)), duration
 
 
 def loudness(path, stop):

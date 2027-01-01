@@ -3,7 +3,7 @@ from statistics import median
 
 FPS = 5
 # Seconds kept before the first movement. Players stand still before a serve, so
-# without sound (marked court) movement alone notices a rally late.
+# movement alone can notice a rally late.
 LEAD, COURT_LEAD = .65, 2.5
 
 
@@ -11,7 +11,7 @@ def percentile(values, fraction):
     return values[int((len(values) - 1) * fraction)]
 
 
-def impacts(levels):
+def impacts(levels, court=False):
     """High-frequency energy bursts against a local noise floor."""
     events = []
     for i in range(5, len(levels) - 2):
@@ -23,6 +23,10 @@ def impacts(levels):
         floor = median(levels[max(0, i-20):i-1])
         if peak > 3.2 * max(10, floor):
             events.append(i / 50)
+    if court and events:
+        # Keep the louder half relative to this microphone and hall.
+        cutoff = percentile(sorted(levels[round(t * 50)] for t in events), .5)
+        return [t for t in events if levels[round(t * 50)] >= cutoff]
     return events
 
 
@@ -110,14 +114,23 @@ def refine(clips, hits):
 
 # ---- Marked court ----
 # Players stand still before a serve and then all start at once. Walking between points looks different.
-# A weighted sum of the movement around each moment tells rallies from pauses. The weights come from 81
-# rallies on four courts, labelled by eye (evaluation/). Each row: from, to (samples), how, weight, and the
+# A weighted sum of the movement around each moment tells rallies from pauses. The weights come from
+# labelled courts and complete manual reports (evaluation/). Each row: from, to (samples), how, weight, and the
 # weight for a second look in which short rallies count three times. It sees a failed serve that the first
 # look joins with its neighbour, but on its own it reports too much.
-BASE, SHORT_BASE = -2.947, -2.078
-CLUES = [(0, 1, "mean", .454, .418), (1, 6, "mean", 1.136, 1.314), (6, 16, "mean", .387, .317),
-         (-5, 0, "mean", .772, .747), (-15, -5, "mean", .501, .064), (-10, 1, "min", -1.506, -2.139),
-         (1, 11, "min", 1.15, 1.405), (-30, 0, "mean", -1.393, -1.518), (0, 30, "mean", 3.456, 2.816)]
+BASE, SHORT_BASE = -1.757, -1.09
+CLUES = [
+    (0, 1, 'mean', 0.603, 0.543),
+    (1, 6, 'mean', 1.401, 1.519),
+    (6, 16, 'mean', 0.754, 0.615),
+    (-5, 0, 'mean', 0.582, 0.591),
+    (-15, -5, 'mean', 0.224, -0.216),
+    (-10, 1, 'min', -1.514, -2.106),
+    (1, 11, 'min', -0.569, -0.192),
+    (-30, 0, 'mean', -1.344, -1.385),
+    (0, 30, 'mean', 5.091, 4.4),
+    (0, 27, 'std', -5.861, -5.184),
+]
 # A missed rally is worse than a clip too many; each clip needs some evidence.
 FAVOUR, CHANGE = 1.2, 4.0
 SHORT_FAVOUR, SHORT_CHANGE = .6, 2.0
@@ -200,7 +213,39 @@ def point(level, start, end):
     return min(end, found)
 
 
-def rallies(motion, duration, level):
+def clue_value(part, how):
+    if how == "min":
+        return min(part)
+    mean = sum(part) / len(part)
+    if how == "std":
+        # Measure how much the pace varies over the next few seconds.
+        return (sum((x - mean)**2 for x in part) / len(part)) ** .5
+    return mean
+
+
+def acoustic_support(level, hits):
+    """Use strong impacts only when they tend to coincide with play on this court."""
+    n = len(level)
+    if len(hits) < 6 or not n:
+        return None
+    envelope = [0.] * n
+    radius = 2 * FPS
+    for hit in hits:
+        i = round(hit * FPS)
+        for j in range(max(0, i-radius+1), min(n, i+radius)):
+            envelope[j] = max(envelope[j], 1 - abs(i-j) / radius)
+    # Reject unrelated soundtracks, near-continuous noise and silent recordings.
+    mean, baseline = sum(envelope) / n, sum(level) / n
+    x = [v - mean for v in envelope]
+    y = [v - baseline for v in level]
+    scale = (sum(a*a for a in x) * sum(b*b for b in y)) ** .5
+    if not .03 < mean < .85 or sum(a*b for a, b in zip(x, y)) <= .1 * scale:
+        return None
+    # A sound alone cannot add evidence on a still court.
+    return [.8 * (min(0, a) if v < .15 else a) for a, v in zip(x, level)]
+
+
+def rallies(motion, duration, level, hits=()):
     """[start, end, sure] where movement looks like play rather than like walking or waiting."""
     n, scores, short = len(motion), [], []
     if not n:
@@ -209,20 +254,57 @@ def rallies(motion, duration, level):
         score, other = BASE + FAVOUR, SHORT_BASE + SHORT_FAVOUR
         for first, last, how, weight, short_weight in CLUES:
             part = level[max(0, min(n-1, i+first)):max(1, min(n, i+last))]
-            value = min(part) if how == "min" else sum(part) / len(part)
+            value = clue_value(part, how)
             score += weight * value
             other += short_weight * value
         scores.append(score)
         short.append(other)
-    parts = division(short, SHORT_CHANGE)
-    clips = [[x / FPS, y / FPS, sure] for clip in division(scores, CHANGE)
-             for x, y, sure in divide(clip, parts, level, scores)]
+    support = acoustic_support(level, hits)
+    if support:
+        visual = segments(scores, short, level)
+        scores = [a+b for a, b in zip(scores, support)]
+        short = [a+b for a, b in zip(short, support)]
+    clips = segments(scores, short, level)
+    if support:
+        # Do not let a neighbouring hit create a very short extra rally.
+        j = 0
+        for clip in clips:
+            a, b, _ = clip
+            while j < len(visual) and visual[j][1] <= a:
+                j += 1
+            if b-a <= 2 and not (j < len(visual) and visual[j][2] and
+                                visual[j][0] < b and visual[j][1]-visual[j][0] < 3.5):
+                clip[2] = False
     for k, clip in enumerate(clips):  # Some room before the serve and after the point.
         a, b, _ = clip
         clip[0] = max(0, a - 1.5)
         if k and clips[k-1][1] > clip[0]:
             clips[k-1][1] = clip[0] = clips[k-1][1] - 1.5 + .5 * (a - clips[k-1][1] + 1.5)
         clip[1] = min(duration, b + 1.5)
+    # A quiet period ahead can pull the predicted end into active play.
+    # Follow sustained high movement for up to two seconds, never into the next clip.
+    for k, clip in enumerate(clips):
+        end = clip[1]
+        limit = min(end + 2, clips[k+1][0] if k+1 < len(clips) else duration)
+        i = int(end * FPS)
+        while 2 <= i < len(level) and i / FPS < limit and min(level[i-2:i+1]) > .6:
+            i += 1
+            clip[1] = min(limit, i / FPS)
+    return clips
+
+
+def segments(scores, short, level):
+    parts = division(short, SHORT_CHANGE)
+    main = division(scores, CHANGE)
+    # Rescue isolated short rallies only with enough evidence for a full clip.
+    extra, j = [], 0
+    for x, y in parts:
+        while j < len(main) and main[j][1] + LULL <= x:
+            j += 1
+        if (j == len(main) or y + LULL <= main[j][0]) and y-x < 3.5*FPS and sum(short[x:y]) >= CHANGE:
+            extra.append([x, y])
+    clips = [[x / FPS, y / FPS, sure] for clip in sorted(main + extra)
+             for x, y, sure in divide(clip, parts, level, scores)]
     return clips
 
 
@@ -246,7 +328,7 @@ def find(motion, hits, duration, court):
                         clips.append([x, b, True])
                     last = y
         return opening(clips)
-    clips = rallies(motion, duration, level)
+    clips = rallies(motion, duration, level, hits)
     result = [[a, point(level, a, b), sure] for a, b, sure in clips]
     for a, b in detect(motion, [], duration, COURT_LEAD):
         for x, y, _ in [*clips, (b, b, False)]:  # Its parts that no other clip covers.

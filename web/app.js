@@ -7,7 +7,7 @@ const video = $('video'), seek = $('seek');
 // The court on the floor: far left, far right, near right, near left. The height of a player with the arm up
 // is 1.9 m, in widths of a court of 6.1 m.
 const START = [[.3, .55], [.7, .55], [.92, .95], [.08, .95]], TALL = .31;
-const VERSION = 'rally-9';  // As in sw.js.
+const VERSION = 'rally-11';  // As in sw.js.
 let report = null, untouched = '';  // What the detector found (null: marked by hand), and the list before any correction.
 let corners = START.map(p => [...p]), heights = [TALL, TALL], info = null, source = '', name = '';
 let rallies = [], chosen = 0, history = [], made = null, ready = [], playUntil = null, lock = null, busy = false;
@@ -133,7 +133,7 @@ function drawCourt() {
     dot.style.top = Math.max(3, y) + '%';
   });
   $('area-help').textContent = tr(byCourt()
-    ? 'Drag the yellow points to the corners of your court on the floor. Then pull the white points up until the box holds the players up to their heads. Only movement inside the box counts, and sound is ignored because it may come from another court.'
+    ? 'Drag the yellow points to the corners of your court on the floor. Then pull the white points up until the box holds the players up to their heads. Racket sounds help only when they match movement inside the box.'
     : 'Use this when only one court is played on. Movement and racket hits are both used.');
 }
 [...corners, ...corners].forEach((_, n) => {
@@ -283,9 +283,13 @@ $('find').onclick = async () => {
   const court = byCourt() ? volume() : null;
   try {
     await run('Watching the court', async () => {
-      const share = court || !info.hasSound ? 1 : .9;
+      const share = !info.hasSound ? 1 : .9;
       const motion = await watch(court, share);
-      const hits = share < 1 ? await listen() : [];
+      let hits = [];
+      if (share < 1) {
+        try { hits = await listen(!!court); }
+        catch (error) { if (!court || cancelled || error.stopped) throw error; }
+      }
       globalThis.signals = { motion, hits, rallies: find(motion, hits, info.duration, !!court) };  // For test_web.py.
       rallies = globalThis.signals.rallies.map(([a, b, sure]) => ({ a, b, keep: sure }));
       report = { court: !!court, ...globalThis.signals };
@@ -373,7 +377,7 @@ function resample(sound, from, to, offset, length) {
 }
 
 // Racket hits: level of the sound above 1700 Hz in 20 ms blocks at 8 kHz.
-async function listen() {
+async function listen(court) {
   $('busy-text').textContent = tr('Listening for racket hits');
   const began = performance.now();
   const RATE = 8000, PART = 30, levels = [];
@@ -405,7 +409,7 @@ async function listen() {
     $('bar').value = .9 + .1 * to / info.duration;
     note(to / info.duration, began);
   }
-  return impacts(levels);
+  return impacts(levels, court);
 }
 
 // ---- Review ----
@@ -610,7 +614,7 @@ function shared() {
   const number = v => Math.round(v * 100) / 100;
   return JSON.stringify({ format: 1, id: number16,
     consent: 1, app: VERSION, platform: 'web', duration: number(info.duration), court: report.court,
-    motion: report.motion.map(number), hits: report.hits.map(number),
+    motion: report.motion.map(number), hits: report.court ? [] : report.hits.map(number),
     detected: report.rallies.map(([a, b, sure]) => [number(a), number(b), !!sure]),
     final: rallies.map(r => ({ start: number(r.a), end: number(r.b), selected: !!r.keep, start_set: !!r.aSet, end_set: !!r.bSet })),
     complete: $('share-whole').checked });

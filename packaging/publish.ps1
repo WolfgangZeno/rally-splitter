@@ -38,14 +38,14 @@ foreach ($folder in 'web', 'packaging') {
 }
 git -C $clone add -A
 git -C $clone status --short
-git -C $clone -c user.name=WolfgangZeno -c user.email=142213221+WolfgangZeno@users.noreply.github.com commit --quiet -m $Message -m 'Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>'
+git -C $clone -c user.name=WolfgangZeno -c user.email=142213221+WolfgangZeno@users.noreply.github.com commit --quiet -m $Message
 if ($LASTEXITCODE) { throw 'Nothing to publish or commit failed' }
 git -C $clone push --quiet origin HEAD:main
 if ($LASTEXITCODE) { throw 'Push failed' }
 # The gh-pages branch holds only web/ and is what GitHub Pages serves to iPhones.
 git -C $clone subtree split --quiet --prefix web -b gh-pages-new | Out-Null
 if ($LASTEXITCODE) { throw 'Split failed' }
-git -C $clone push --quiet --force origin gh-pages-new:gh-pages
+git -C $clone push --quiet origin gh-pages-new:gh-pages
 $failed = $LASTEXITCODE
 git -C $clone branch --quiet -D gh-pages-new
 if ($failed) { throw 'Web push failed' }

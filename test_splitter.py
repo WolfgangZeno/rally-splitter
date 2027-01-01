@@ -347,6 +347,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(set(data), {"format", "id", "consent", "app", "platform", "duration", "court", "motion",
                                      "hits", "detected", "final", "changes", "complete"})
         self.assertNotIn(b"SECRET", feedback.packed(data))
+        self.assertEqual(data["hits"], [])
+        self.assertEqual(feedback.report([1], [2], 90, None, found, r.rows)["hits"], [2])
         hand = feedback.report([1.234] * 9, [2], 90, [(0, 0)], found, r.rows, manual=True)
         self.assertEqual((set(hand), hand["platform"]), (set(data), "windows manual"))
         self.assertEqual(data["final"][-1], {"start": 70, "end": 75, "selected": True, "start_set": True, "end_set": False})
@@ -472,6 +474,22 @@ class Tests(unittest.TestCase):
                         if not fast:
                             self.assertEqual(probe(clip, Event())["codec"], "h264")
 
+    def test_marked_court_sound(self):
+        from detector import acoustic_support
+        levels = [0] * 500
+        for i in range(1, 10):
+            levels[50*i] = i * 100
+        self.assertEqual(impacts(levels, True), [5, 6, 7, 8, 9])
+        active = [0]*15 + [1]*20 + [0]*15
+        level = active * 10
+        hits = list(range(5, 100, 10))
+        self.assertIsNone(acoustic_support(level, []))
+        self.assertIsNone(acoustic_support(level, hits[:5]))
+        self.assertIsNone(acoustic_support(level, list(range(1, 100, 10))))
+        self.assertIsNone(acoustic_support([0]*500, hits))
+        self.assertGreater(acoustic_support(level, hits)[25], 0)
+        self.assertEqual(find(level, [], 100, True), find(level, [1, 2], 100, True))
+
     def test_sound(self):
         """Hits are heard and clips keep their sound in both export modes."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -479,6 +497,9 @@ class Tests(unittest.TestCase):
                 "-f", "lavfi", "-i", "aevalsrc='if(lt(mod(t,1),.02)*gt(t,.5),.5*sin(2*PI*3000*t),0)':d=8", "-c:a", "aac")
             motion, hits, duration = analyze(source, Event(), lambda *a: None)
             self.assertEqual([round(t) for t in hits], [1, 2, 3, 4, 5, 6, 7])
+            _, strong, _ = analyze(source, Event(), lambda *a: None, [(0,0),(1,0),(1,1),(0,1)])
+            self.assertGreaterEqual(len(strong), 4)
+            self.assertTrue(set(strong) <= set(hits))
             for fast in (True, False):
                 folder, clips = split(source, fast=fast)
                 for clip in folder.glob("*.mp4"):

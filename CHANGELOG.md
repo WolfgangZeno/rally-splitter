@@ -1,5 +1,13 @@
 # Version history
 
+## 1.4.3 (2027-01-01)
+
+Windows and web
+- When a court is marked, strong impact sounds can help separate rallies. The app checks whether the sounds line up with movement inside the court. If they do not, detection uses the picture alone.
+- Sound analysis runs locally. Sharing corrections for a marked court still excludes hit times.
+- Automatic detection uses changes in the pace of play to separate rallies from walking.
+- The detector checks again for short, isolated rallies and keeps the last movement when a cut looks early.
+
 ## 1.4.1 (2027-01-01)
 
 Windows

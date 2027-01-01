@@ -16,7 +16,7 @@ never uploaded.
 1. Choose a video. On Windows you can also drag it into the window.
 2. If other courts are visible, mark yours with a box: drag the yellow points to the corners of your court on the floor,
    then pull the white points up until the box holds the players up to their heads. Only movement inside the box then
-   counts. Sound is ignored, because it may come from another court.
+   counts. Strong racket sounds help when their timing matches movement inside the box.
 3. Check the rallies: play them, choose which to export, and correct the start or end where needed.
    On Windows you can play at 1.5 or 2 times the speed and go through the rallies with the keys W and S. The key F sets
    the serve or the end, whichever is nearer, A and D move by 1 second, Q is undo, Backspace removes the rally, and 1 and 2 change the speed. In the list
