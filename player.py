@@ -14,7 +14,7 @@ import tkinter as tk
 import winsound
 
 from language import tr
-from pipeline import binary
+from pipeline import binary, launch
 from mpv_player import MpvPlayer
 
 HIDDEN = getattr(sp, "CREATE_NO_WINDOW", 0)
@@ -176,9 +176,9 @@ class Player:
                 "wav": None, "ready": threading.Event(), "clock": None, "number": self.run}
         self.clip = clip
         try:
-            self.process = sp.Popen(
+            self.process = launch(
                 self.command(start, size, f"fps={self.rate}:start_time=0,", "-t", f"{until-start:.3f}"),
-                stdout=sp.PIPE, stderr=sp.DEVNULL, bufsize=0, creationflags=HIDDEN)
+                stdout=sp.PIPE, stderr=sp.DEVNULL, bufsize=0)
         except OSError as exc:
             self.playing = False
             self.moved(start, False)
@@ -284,12 +284,13 @@ class Player:
             self.process.kill()
         self.process = None
 
-    def close(self):
+    def close(self, done=lambda: None):
         self.stop()
         self.run += 1
         self.closed = True
         with self.wake:
             self.wake.notify()
+        done()
 
 
 def open_player(*args):

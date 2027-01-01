@@ -6,6 +6,7 @@ import http.server
 import json
 from pathlib import Path
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -44,6 +45,10 @@ def frames(path, *options):
 
 
 class Web(unittest.TestCase):
+    def test_version(self):
+        version = re.search("'rally-\\d+'", (HERE / "web/sw.js").read_text("utf8"))[0]
+        self.assertIn(f"VERSION = {version}", (HERE / "web/app.js").read_text("utf8"))
+
     def test_same_detector(self):
         rng, cases = random.Random(3), []
         for n in (0, 3, 40, 300, 900, 1500):
@@ -107,7 +112,47 @@ class Web(unittest.TestCase):
                 browser.close()
             server.shutdown()
 
+    def resume(self, page, video):
+        """Work that continues after an interruption gives the same values."""
+        page.evaluate("document.body.insertAdjacentHTML('beforeend', '<input type=file id=extra>')")
+        page.set_input_files("#extra", str(video))
+        whole, parts = page.evaluate("""async () => {
+            const worker = new Worker('worker.js', { type: 'module' });
+            const ask = (job, args) => new Promise((resolve, reject) => {
+                const got = [];
+                worker.onmessage = ({ data }) => data.part ? got.push(...data.part) : data.error ? reject(data.error)
+                    : resolve(job === 'motion' ? [...got, ...data.result] : data.result);
+                worker.postMessage({ id: 1, job, args });
+            });
+            await ask('open', { file: document.getElementById('extra').files[0] });
+            const whole = await ask('motion', { court: null }), parts = [];
+            for (const from of [1, 2, 17, whole.length - 1, whole.length])
+                parts.push([from, await ask('motion', { court: null, from })]);
+            worker.terminate();
+            return [whole, parts];
+        }""")
+        for start, rest in parts:
+            self.assertEqual(whole[start:], rest, start)
+
+    def share(self, page):
+        """Corrections are offered after a change only and hold no name. The result is still there after a reload."""
+        self.assertFalse(page.is_visible("#share"))
+        page.locator("#list li input").first.click()
+        page.click("#save")
+        page.wait_for_selector("#share:not([hidden])", timeout=30000)
+        page.evaluate("Object.defineProperty(navigator, 'canShare', { value: () => false })")
+        with page.expect_download() as event:
+            page.click("#share-go")
+        text = Path(event.value.path()).read_text("utf8")
+        data = json.loads(text)
+        self.assertNotIn("court", text.replace('"court":', ""))  # The name of the video.
+        self.assertEqual(data["motion"], [round(v, 2) for v in data["motion"]])
+        self.assertEqual(len(data["final"]), len(data["detected"]))
+        self.assertNotEqual(data["final"][0]["selected"], data["detected"][0][2])
+        self.assertFalse(page.is_visible("#share"))
+
     def drive(self, page, video, court, tmp):
+        page.evaluate("localStorage.removeItem('last')")
         page.reload()
         page.set_input_files("#file", str(video))
         page.wait_for_selector("#court:not([hidden]), #message:not([hidden])", timeout=20000)
@@ -158,6 +203,14 @@ class Web(unittest.TestCase):
         self.assertEqual(len(page.locator("#files a").all()), len(sure))
         page.locator("#list li input").first.click()
         self.assertFalse(page.is_visible("#single"))
+        if not VIDEOS:
+            page.locator("#list li input").first.click()
+            self.share(page)
+            page.reload()
+            page.set_input_files("#file", str(video))
+            page.wait_for_selector("#result:not([hidden])", timeout=20000)
+            self.assertIn("last time", page.inner_text("#message"))
+            self.resume(page, video)
 
 
 if __name__ == "__main__":

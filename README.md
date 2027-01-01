@@ -24,9 +24,22 @@ never uploaded.
    not compressed again.
 
 **Updates (Windows):** the app looks for a new version on GitHub when it starts and installs it when you
-click Update. It sends nothing about you or your videos. Setup removes the old version and keeps FFmpeg
+click Update. This check sends nothing about you or your videos. Setup removes the old version and keeps FFmpeg
 and mpv, so they are not downloaded again. See the [version history](CHANGELOG.md).
 Versions 1.1.x cannot update themselves: download the new setup once.
+
+**Sharing corrections (voluntary):** if you corrected the rallies, the app asks after the export whether you want to
+share the corrections with the developer, who uses them only to improve the detection. You can look at the contents
+first, and without your OK nothing is sent.
+
+- Shared: five movement values per second, the times of racket hits, the length of the video, whether a court was
+  marked, the rallies found, your corrections, whether you checked the whole video, the version of the app and a
+  random number for the report. Never shared: the video, pictures, sound, or names of files, clips or people.
+- On Windows the button sends them to the developer's storage at Cloudflare in the EU. They are deleted after two years
+  at the latest. Your IP address is needed for the connection but is not stored with the report. "Delete shared
+  corrections" in the main window takes back everything sent from this PC. The switch "Help improve the detection"
+  turns the question off.
+- On the iPhone the app sends nothing itself: it makes a small file, and you choose in the share window who gets it.
 
 **Windows warns about an unknown publisher** because the installer is not signed. Choose
 More info > Run anyway if you downloaded it from this page.

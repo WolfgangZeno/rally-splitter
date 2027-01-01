@@ -36,7 +36,7 @@ def choose_court(root, path, duration, corners=None):
     dots = [canvas.create_oval(0, 0, 0, 0, fill="#ffd400", outline="#122f34", width=2) for _ in points]
     frame = [0, 0, WIDTH, HEIGHT]  # Where the picture lies on the canvas.
     held = None
-    job = None
+    job = waiting = None
     generation = 0
 
     def draw():
@@ -77,7 +77,12 @@ def choose_court(root, path, duration, corners=None):
         draw()
 
     def fetch():
-        show(pool.submit(preview, path, seek.get(), WIDTH, HEIGHT, False), generation)
+        nonlocal waiting
+        if waiting:
+            waiting.cancel()  # Only the newest picture counts, large videos need time for each.
+        waiting = pool.submit(preview, path, seek.get(), WIDTH, HEIGHT, False)
+        canvas.itemconfigure(note, text=tr("Loading picture..."))
+        show(waiting, generation)
 
     def moved(*_):
         nonlocal job, generation

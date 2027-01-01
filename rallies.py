@@ -47,7 +47,8 @@ class Rallies:
 
     @staticmethod
     def row(start, end, name=None, keep=True, sure=True, first=False):
-        return {"start": start, "end": end, "name": name, "keep": keep, "sure": sure, "first": first}
+        return {"start": start, "end": end, "name": name, "keep": keep, "sure": sure, "first": first,
+                "a_set": False, "b_set": False}  # Start and end chosen by the user, for the feedback.
 
     @property
     def current(self):
@@ -92,17 +93,17 @@ class Rallies:
         upper = rows[i+1]["start"] if i+1 < len(rows) else self.duration
         if action == "start" and row and lower <= t <= row["end"] - .1:
             self.remember()
-            self.current["start"] = t
+            self.current.update(start=t, a_set=True)
         elif action == "end" and row and row["start"] + .1 <= t <= upper:
             self.remember()
-            self.current["end"] = t
+            self.current.update(end=t, b_set=True)
         elif action == "split" and row and row["start"] + .1 <= t <= row["end"] - .1:
             self.remember()
-            self.rows[i:i+1] = [{**row, "end": t}, {**row, "start": t, "name": None}]
+            self.rows[i:i+1] = [{**row, "end": t, "b_set": True}, {**row, "start": t, "a_set": True, "name": None}]
             self.index = i + 1
         elif action == "merge" and i+1 < len(rows):
             self.remember()
-            self.rows[i:i+2] = [{**row, "end": rows[i+1]["end"], "keep": True, "sure": True, "first": False}]
+            self.rows[i:i+2] = [{**row, "end": rows[i+1]["end"], "b_set": rows[i+1]["b_set"], "keep": True, "sure": True, "first": False}]
         elif action == "remove" and row:
             self.remember()
             self.rows.pop(i)
@@ -112,7 +113,7 @@ class Rallies:
             self.remember()
             i = sum(r["end"] <= t for r in rows)
             end = min(t + 5, rows[i]["start"] if i < len(rows) else self.duration)
-            self.rows.insert(i, self.row(t, end))
+            self.rows.insert(i, {**self.row(t, end), "a_set": True})
             self.index = i
         else:
             return False

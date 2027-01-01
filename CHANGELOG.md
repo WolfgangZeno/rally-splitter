@@ -1,5 +1,30 @@
 # Version history
 
+## 1.3.0 (2027-01-01)
+
+Windows
+- Large videos no longer freeze the window. Reading the video now works in the background, Cancel reacts at once,
+  and the app can also be closed while a slow card or disk does not answer.
+- Fixed: the app froze for good if the folder of the video refused writing, for example on a locked SD card.
+  It now asks for another folder.
+- The PC stays usable during the work: lower priority, about 40 % less memory for 4K, and no standby
+  in the middle while it is plugged in.
+- The status shows how many minutes are done and the time left.
+- Damaged places in a video rarely start the whole analysis again. If the free space is too small for clips in
+  original quality, the app offers another folder before it saves them.
+- Ending the app in the Task Manager also ends FFmpeg.
+
+iPhone
+- If iOS interrupts the work on a long video, it continues where it was. Cancel always works.
+- A note explains that iOS first copies a large video. The time left is shown from the start.
+- The rallies and corrections of the last video are still there after the page was closed.
+
+Windows and iPhone
+- You can share your corrections to improve the detection: joined, divided, added or removed rallies and the movement
+  values, but no video, picture, sound or name. You are asked for each video and can look at the contents first.
+  Without your OK nothing is sent. On Windows the button sends it, and "Delete shared corrections" in the main window
+  takes it back. On the iPhone you pass on a small file yourself.
+
 ## 1.2.3 (2027-01-01)
 
 Windows and iPhone

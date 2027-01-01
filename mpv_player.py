@@ -3,6 +3,8 @@ import ctypes
 from ctypes import wintypes, c_char_p, c_double, c_int, c_uint64, c_void_p, POINTER
 from pathlib import Path
 import sys
+import threading
+import time
 import tkinter as tk
 
 from language import tr
@@ -169,7 +171,8 @@ class MpvPlayer:
         else:
             self.play(self.position, self.limit if self.position < self.limit - .1 else self.duration)
 
-    def close(self):
+    def close(self, done=lambda: None):
+        """done is called when mpv has ended. Meanwhile the window lives on, because mpv draws into it."""
         if not self.closed:
             self.closed = True
             if self.after:
@@ -178,4 +181,13 @@ class MpvPlayer:
                 except tk.TclError:
                     pass
             handle, self.handle = self.handle, None
-            self.lib.mpv_terminate_destroy(handle)
+            ending = threading.Thread(target=self.lib.mpv_terminate_destroy, args=(handle,), daemon=True)
+            ending.start()  # Waits for the disk, so not in the thread of the window.
+            until = time.monotonic() + 5
+
+            def check():
+                if ending.is_alive() and time.monotonic() < until:
+                    self.view.after(20, check)
+                else:
+                    done()
+            check()

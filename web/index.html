@@ -24,6 +24,7 @@
   <section id="pick">
     <label class="button main" for="file">Choose video</label>
     <input type="file" id="file" accept="video/mp4,video/quicktime,video/x-m4v,.mp4,.mov,.m4v">
+    <p id="copying" role="status" hidden>After you choose a video, iOS first copies it. A large video takes several minutes and shows nothing meanwhile. Keep this page open.</p>
     <details>
       <summary>Best quality from a Pocket 3</summary>
       <p>Connect the camera or its card to the iPhone with USB-C, tap Choose video, then Choose File, and open the camera there. The original quality is kept. iOS first copies the file to the phone, so leave space for the recording and the clips. This can take several minutes.</p>
@@ -61,8 +62,8 @@
     <button id="find" class="main">Find rallies</button>
   </section>
 
-  <section id="busy" hidden aria-live="polite">
-    <h2 id="busy-text">Watching the court</h2>
+  <section id="busy" hidden>
+    <h2 id="busy-text" aria-live="polite">Watching the court</h2>
     <progress id="bar" max="1" value="0"></progress>
     <p id="busy-note">Keep this page open and the phone unlocked.</p>
     <p id="busy-hint" hidden>This phone may lock itself while the app works. For long videos set Settings &gt; Display &amp; Brightness &gt; Auto-Lock to Never.</p>
@@ -85,6 +86,15 @@
     <button id="save" class="main"></button>
     <p id="save-note"></p>
     <details id="single" hidden><summary>Download single clips to Files</summary><div id="files"></div></details>
+    <div id="share" hidden>
+      <h2>Share your corrections?</h2>
+      <p>You corrected the rallies. The developer can use this to find rallies better. It is voluntary and used only to improve the app.</p>
+      <p>Shared: how much moved on the court (5 numbers per second), the times of racket hits, the length of the video, whether a court was marked, the rallies found, your corrections, your answer below, the version of the app and a random number.</p>
+      <p>Not shared: the video, pictures, sound, names of files or clips, or anything about you. The next window creates a small file. Send it to the person who gave you this app, for example by WeChat or mail.</p>
+      <label class="option"><input type="checkbox" id="share-whole"><span>I checked the whole video: every rally is ticked, and nothing else.</span></label>
+      <details id="share-details"><summary>Show what is shared</summary><pre id="share-text"></pre></details>
+      <div class="tools"><button id="share-go">Share the file</button><button id="share-no">No, thanks</button></div>
+    </div>
     <button id="again">Change court or video</button>
   </section>
 

@@ -3,7 +3,6 @@ import os
 from pathlib import Path
 import queue
 import sys
-import tempfile
 import threading
 import webbrowser
 import tkinter as tk
@@ -19,9 +18,10 @@ try:
 except ImportError:  # The button still works without it.
     TkinterDnD = None
 
-from pipeline import analyze, export, probe, Cancelled
+from pipeline import analyze, awake, export, probe, shortage, writable, Cancelled
 from detector import find, first_rally
 from court import choose_court
+import feedback
 import flags
 import language
 from language import tr
@@ -33,6 +33,15 @@ from settings import keep_place, load_settings, save_settings
 
 READY = "Ready for MP4 or MOV. You can also drop the video here."
 VIDEOS = ".mp4", ".mov", ".mkv", ".m4v"
+
+
+def soon(check, wait=.7):
+    """The answer of a question about a file, or False if a sleeping or missing disk does not answer quickly."""
+    answer = []
+    thread = threading.Thread(target=lambda: answer.append(check()), daemon=True)
+    thread.start()
+    thread.join(wait)
+    return bool(answer and answer[0])
 
 
 class App:
@@ -54,6 +63,8 @@ class App:
         self.check, self.pick, self.fast = (tk.BooleanVar(value=True) for _ in range(3))
         self.first = tk.BooleanVar(value=saved.get("first") is not False)
         self.first.trace_add("write", lambda *_: save_settings(first=self.first.get()))
+        self.share = tk.BooleanVar(value=saved.get("share") is not False)
+        self.share.trace_add("write", lambda *_: save_settings(share=self.share.get()))
         self.stop = threading.Event()
         self.page = None
         self.flags = {"en": flags.picture(root, flags.britain, self.scale), "zh": flags.picture(root, flags.china, self.scale)}
@@ -126,7 +137,8 @@ class App:
                 (self.check, "Review before export", "Play, select, correct and name the rallies."),
                 (self.pick, "Mark my court", "For videos that also show other courts."),
                 (self.first, "First rally decides the serve", "It is listed but not selected. Turn off if it counts."),
-                (self.fast, "Keep original quality", "Fast. Turn off to convert the clips to H.264.")):
+                (self.fast, "Keep original quality", "Fast. Turn off to convert the clips to H.264."),
+                (self.share, "Help improve the detection", "After a correction you are asked whether to share it.")):
             row = options.grid_size()[1]
             space = (gap if row else 0, 0)
             ttk.Label(options, text=tr(title), font=look.STRONG).grid(row=row, column=0, sticky="w", pady=space)
@@ -134,6 +146,10 @@ class App:
             switch = ttk.Checkbutton(options, variable=variable, style="Switch.TCheckbutton")
             switch.grid(row=row, column=1, rowspan=2, sticky="e", pady=space)
             self.inputs.append(switch)
+        if feedback.sent():  # Withdrawing must be as easy as agreeing.
+            self.forget = ttk.Button(options, text=tr("Delete shared corrections"), command=self.delete_sent)
+            self.forget.grid(row=options.grid_size()[1], column=0, sticky="w", pady=(gap, 0))
+            self.inputs.append(self.forget)
 
         self.choose = ttk.Button(page, text=tr("Choose video and split"), command=self.select, style="Accent.TButton")
         self.choose.grid(sticky="ew", pady=gap, ipady=gap // 2)
@@ -144,7 +160,8 @@ class App:
         foot = ttk.Frame(page)
         foot.grid(sticky="ew", pady=(gap, 0))
         self.open = ttk.Button(foot, text=tr("Open clips folder"), state="normal" if self.folder else "disabled",
-                               command=lambda: os.startfile(self.folder))
+                               command=lambda: threading.Thread(
+                                   target=os.startfile, args=(self.folder,), daemon=True).start())
         self.open.pack(side="left")
         self.renew = ttk.Button(foot, text=tr("Update to {0}", self.update["version"]) if self.update else
                                 tr("Check for updates"), command=self.upgrade)
@@ -215,8 +232,35 @@ class App:
         elif self.busy:
             self.closing = True
             self.stop.set()
+            self.status.config(text=tr("Stopping..."))
+            self.choose.config(text=tr("Stopping..."), state="disabled")
+            self.root.after(8000, self.give_up)
         else:
             self.root.destroy()
+
+    def give_up(self):
+        """A disk or driver does not answer. Windows then ends FFmpeg together with this program."""
+        self.root.destroy()
+        os._exit(1)
+
+    def delete_sent(self):
+        self.forget.config(state="disabled")
+        feedback.delete_sent(self.root, self.refresh)
+
+    def refresh(self):
+        """Show a changed setting."""
+        self.share.set(load_settings().get("share") is not False)
+        if not self.busy:
+            status = self.status["text"]
+            self.build()
+            self.status.config(text=status)
+
+    def working(self, on):
+        """A moving bar as long as the share that is done is unknown."""
+        self.bar.stop()
+        self.bar.config(mode="indeterminate" if on else "determinate", value=0)
+        if on:
+            self.bar.start(15)
 
     def save_to(self, folder):
         self.target = folder
@@ -242,9 +286,9 @@ class App:
             return
         last = Path(str(load_settings().get("video", "")))
         start = {}
-        if last.parent.is_dir() and last.name:
+        if last.name and soon(last.parent.is_dir):
             start["initialdir"] = str(last.parent)
-            if last.is_file():
+            if soon(last.is_file):
                 start["initialfile"] = last.name
         path = filedialog.askopenfilename(**start, filetypes=[(tr("Videos"), " ".join("*" + kind for kind in VIDEOS)), (tr("All files"), "*")])
         if path and not self.busy:
@@ -257,7 +301,7 @@ class App:
         if (self.busy or any(isinstance(w, tk.Toplevel) for w in self.root.winfo_children())
                 or not ctypes.windll.user32.IsWindowEnabled(int(self.root.frame(), 16))):
             return "refuse_drop"
-        if len(files) != 1 or not files[0].is_file() or files[0].suffix.lower() not in VIDEOS:
+        if len(files) != 1 or not soon(files[0].is_file) or files[0].suffix.lower() not in VIDEOS:
             self.status.config(text=tr("Drop one MP4 or MOV video."))
             return "refuse_drop"
         self.root.after(50, self.start, str(files[0]))  # Explorer waits until this function returns.
@@ -271,50 +315,56 @@ class App:
             messagebox.showerror(tr("Game scores"), str(exc))
             return
         target = self.target or str(Path(path).absolute().parent)
-        try:  # Before the work, not after it: the disk may be missing or read-only.
-            tempfile.TemporaryFile(dir=target).close()
-        except OSError:
-            messagebox.showerror("Rally Splitter", tr(
-                "Clips cannot be saved in\n{0}\n\nChoose another folder with the button beside \"Save clips to\".", target))
-            return
         base = self.name.get()
         save_settings(name=base)
-        check, fast, skip, court = self.check.get(), self.fast.get(), self.first.get(), None
-        if self.pick.get():
-            try:
-                duration = probe(Path(path), threading.Event())["duration"]
-                court = choose_court(self.root, Path(path), duration, self.corners)
-            except Exception as exc:
-                messagebox.showerror("Rally Splitter", str(exc))
-                return
-            if court is None:
-                return
-            self.corners = court or self.corners
+        check, fast, skip, pick, expected = (self.check.get(), self.fast.get(), self.first.get(), self.pick.get(),
+                                             self.expected)
         for item in (*self.inputs, self.renew):
             item.config(state="disabled")
         self.busy = True
         self.stop.clear()
         self.choose.config(text=tr("Cancel"))
         self.open.config(state="disabled")
+        self.status.config(text=tr("Reading video details"))
+        self.working(True)
 
-        def worker():
+        def ask(kind, value):
+            """Let the user decide in the window. The PC may sleep meanwhile."""
+            answer = queue.Queue()
+            self.events.put((kind, value, answer))
+            awake(False)
+            value = answer.get()
+            awake(True)
+            return value
+
+        def worker():  # Everything that reads the disk happens here, so the window always answers.
             try:
                 def report(p, s):
                     self.events.put(("progress", p, s))
-                motion, hits, duration = analyze(Path(path), self.stop, report, court)
+                awake(True)
+                if not writable(target):  # Before the work, not after it: the disk may be missing or read-only.
+                    raise OSError(tr("Clips cannot be saved in\n{0}\n\nChoose another folder with the button beside "
+                                     "\"Save clips to\".", target))
+                info, court, message = probe(Path(path), self.stop), None, None
+                if pick:
+                    court = ask("court", (Path(path), info["duration"]))
+                    if court is None:
+                        self.events.put(("idle", None, None))
+                        return
+                motion, hits, duration = analyze(Path(path), self.stop, report, court, info)
                 clips = find(motion, hits, duration, court)
+                detected = [tuple(clip) for clip in clips]
                 first = first_rally(clips) if skip else None
                 if first is not None:
                     clips[first][2] = "first"
                 sure = sum(clip[2] is True for clip in clips)
                 left_out = []
-                if check or (self.expected and self.expected != sure):
-                    answer = queue.Queue()
-                    info = probe(Path(path), self.stop)
-                    self.events.put(("review", (Path(path), clips, info, base), answer))
-                    clips = answer.get()
+                if check or (expected and expected != sure):
+                    clips, rows = ask("review", (Path(path), clips, info, base))
                     if not clips:
                         raise Cancelled
+                    if any(feedback.changes(detected, rows).values()):
+                        message = feedback.report(motion, hits, duration, court, detected, first, rows)
                     names = [name for start, end, name in clips]
                     clips = [(start, end) for start, end, name in clips]
                 else:
@@ -325,8 +375,15 @@ class App:
                         left_out.append(tr("{0} unsure parts left out, turn on the review to see them", unsure))
                     clips = [(a, b) for a, b, certain in clips if certain is True]
                     names = clip_names(base, len(clips))
-                folder, clips = export(path, clips, self.stop, report, fast, names, target)
-                self.events.put(("done", folder, (len(clips), left_out)))
+                where = target
+                while fast and clips and (lack := shortage(path, clips, duration, where)):
+                    other = ask("space", lack)  # The corrections must not be lost for this.
+                    if not other:
+                        break  # As many as fit.
+                    if writable(other):
+                        where = other
+                folder, clips = export(path, clips, self.stop, report, fast, names, where, info)
+                self.events.put(("done", folder, (len(clips), left_out, message)))
             except Cancelled:
                 self.events.put(("cancel", None, None))
             except Exception as exc:
@@ -337,8 +394,23 @@ class App:
         while not self.events.empty():
             kind, value, detail = self.events.get()
             if kind == "progress":
+                if str(self.bar["mode"]) != "determinate":
+                    self.working(False)
                 self.status.config(text=detail)
                 self.bar["value"] = min(100, value)
+                continue
+            if kind == "court":
+                court = None
+                self.working(False)
+                try:
+                    if not self.stop.is_set():
+                        court = choose_court(self.root, *value, self.corners)
+                        self.corners = court or self.corners
+                        self.status.config(text=tr("Watching the court"))
+                except Exception as exc:
+                    messagebox.showerror("Rally Splitter", str(exc))
+                finally:
+                    detail.put(court)
                 continue
             if kind == "update":
                 if value:
@@ -357,20 +429,30 @@ class App:
                     return
                 except OSError as exc:
                     kind, detail = "error", tr("The update failed. {0}", exc)
+            if kind == "space":
+                other = None
+                try:
+                    if not self.stop.is_set() and messagebox.askyesno("Rally Splitter", tr(
+                            "The clips need about {0} GB, but only {1} GB are free.\n\nChoose another folder? "
+                            "With No, as many clips as fit are saved.", *value)):
+                        other = filedialog.askdirectory(title=tr("Save clips to"), mustexist=True)
+                finally:
+                    detail.put(other)
+                continue
             if kind == "review":
-                answer = []
+                answer, rows = [], []
                 try:
                     if not self.stop.is_set():
                         self.status.config(text=tr("Review rally boundaries"))
                         path, clips, info, base = value
-                        answer, base = review(self.root, path, clips, info, self.expected, base)
+                        answer, base, rows = review(self.root, path, clips, info, self.expected, base)
                         if answer:
                             self.name.set(base)
                             save_settings(name=base)
                 except Exception as exc:
                     messagebox.showerror(tr("Review"), str(exc))
                 finally:
-                    detail.put(answer)
+                    detail.put((answer, rows))
                 continue
             for item in self.inputs:
                 item.config(state="normal")
@@ -380,8 +462,10 @@ class App:
                 return
             self.choose.config(text=tr("Choose video and split"), state="normal")
             self.renew.config(state="normal")
-            self.bar["value"] = 0
-            if kind == "error":
+            self.working(False)
+            if kind == "idle":
+                self.status.config(text=tr(READY))
+            elif kind == "error":
                 self.status.config(text=tr("Could not finish processing"))
                 messagebox.showerror("Rally Splitter", detail)
             elif kind == "cancel":
@@ -392,6 +476,8 @@ class App:
                 self.bar["value"] = 100
                 notes = [tr("{0} points expected", self.expected)] if self.expected else []
                 self.status.config(text="  /  ".join([tr("Saved {0} clips", detail[0]), *notes, *detail[1]]))
+                if detail[2] and self.share.get():
+                    feedback.ask(self.root, detail[2], self.refresh)
             else:
                 self.status.config(text=tr("No sustained movement detected."))
         self.root.after(100, self.poll)

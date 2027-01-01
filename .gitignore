@@ -15,3 +15,5 @@ __pycache__/
 !web/*.png
 !LICENSE
 !web/.nojekyll
+evaluation/reports/
+!evaluation/receiver.js

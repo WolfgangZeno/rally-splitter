@@ -25,6 +25,9 @@ CHINESE = {
     "It is listed but not selected. Turn off if it counts.": "会列出，但不选中。如果算分，请关闭。",
     "Keep original quality": "保持原画质",
     "Fast. Turn off to convert the clips to H.264.": "速度快。关闭后片段会转换为 H.264。",
+    "Help improve the detection": "帮助改进识别",
+    "After a correction you are asked whether to share it.": "修正之后，会询问你是否愿意分享。",
+    "Delete shared corrections": "删除已分享的修正",
     "Choose video and split": "选择视频并剪辑",
     "Open clips folder": "打开片段文件夹",
     "Check for updates": "检查更新",
@@ -58,6 +61,15 @@ CHINESE = {
     # Processing
     "Reading video details": "正在读取视频信息",
     "Watching the court": "正在分析场上的运动",
+    "Watching the court without the graphics decoder, this takes longer": "正在分析场上的运动（没有使用显卡解码，需要更长时间）",
+    "{0} of {1} min": "第 {0} 分钟，共 {1} 分钟",
+    "about {0} min left": "大约还需 {0} 分钟",
+    "about {0} s left": "大约还需 {0} 秒",
+    "The video could not be read for two minutes. Copy it to this PC and try again.":
+        "已经两分钟无法读取视频。请把视频复制到这台电脑后再试。",
+    "The clips need about {0} GB, but only {1} GB are free.\n\nChoose another folder? "
+    "With No, as many clips as fit are saved.":
+        "片段大约需要 {0} GB，但只有 {1} GB 可用空间。\n\n要选择其他文件夹吗？选“否”则保存到空间用完为止。",
     "Listening for racket hits": "正在识别击球声",
     "Saving rally {0} of {1}": "正在保存第 {0} 个回合，共 {1} 个",
     "Complete": "完成",
@@ -140,6 +152,31 @@ CHINESE = {
         "空格 播放/暂停   左/右 1 秒   Ctrl+Z 撤销   F2 重命名",
     "Enter each game as 21-18 or 21-18, 19-21, 21-16.": "请按 21-18 或 21-18, 19-21, 21-16 的格式输入各局比分。",
     "Enter a completed score or leave it blank.": "请输入完整的比分，或者留空。",
+    # Feedback
+    "Share your corrections?": "愿意分享你的修正吗？",
+    "You corrected the rallies: {0}. The developer can use this to find rallies better.":
+        "你修正了回合：{0}。开发者可以用这些信息改进识别。",
+    "{0} merged": "合并 {0} 个", "{0} split": "拆分 {0} 个", "{0} added": "添加 {0} 个", "{0} removed": "删除 {0} 个",
+    "{0} with a new start or end": "调整起止时间 {0} 个", "{0} selected or deselected": "更改勾选 {0} 个",
+    "Shared: how much moved on the court (5 numbers per second), the times of racket hits, the length of the "
+    "video, whether a court was marked, the rallies found, your corrections, your answer below, the version of the app "
+    "and a random number.":
+        "会分享：场上运动量（每秒 5 个数值）、击球声的时间、视频时长、是否标出了场地、识别出的回合、你的修正、你在下面的回答、软件版本和一个随机编号。",
+    "Not shared: the video, pictures, sound, names of files or clips, or anything about you.":
+        "不会分享：视频、画面、声音、文件名、片段名称，以及任何关于你的信息。",
+    "It is voluntary and used only to improve the app. It is stored for the developer at Cloudflare in the EU, "
+    "for two years at most. You can delete it earlier in the main window.":
+        "完全自愿，只用于改进本软件。数据为开发者保存在 Cloudflare 位于欧盟的服务器上，最多两年。你可以随时在主窗口中提前删除。",
+    "I checked the whole video: every rally is selected, and nothing else.": "我检查了整个视频：所有回合都已勾选，其他片段都没有勾选。",
+    "Do not ask again": "不再询问",
+    "Send": "发送", "No, thanks": "不用了", "Show what is sent": "查看分享内容", "What is sent": "分享内容",
+    "Save as a file": "保存为文件",
+    "Sending...": "正在发送…",
+    "Thank you. Your corrections were sent.": "谢谢！你的修正已发送。",
+    "Sending did not work. Try again, or save a file and give it to the person who gave you the app.":
+        "发送失败。请重试，或者保存为文件，发给向你推荐本软件的人。",
+    "The sent corrections were deleted.": "已分享的修正已删除。",
+    "The sent corrections could not be deleted. Try again later.": "无法删除已分享的修正，请稍后再试。",
     "{0} min {1} s": "{0} 分 {1} 秒",
     "{0} s": "{0} 秒",
 }

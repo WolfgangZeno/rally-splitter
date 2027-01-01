@@ -160,7 +160,7 @@ class Tests(unittest.TestCase):
         holes = lambda text: sorted(re.findall(r"{\d}", text))
         for english, chinese in language.CHINESE.items():
             self.assertEqual(holes(english), holes(chinese), english)
-        for name in ("app", "court", "review", "rallies", "pipeline", "updates", "player", "mpv_player"):
+        for name in ("app", "court", "review", "rallies", "pipeline", "updates", "player", "mpv_player", "feedback"):
             tree = ast.parse((Path(__file__).parent / f"{name}.py").read_text("utf8"))
             for call in ast.walk(tree):
                 if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "tr" and call.args:
@@ -193,6 +193,68 @@ class Tests(unittest.TestCase):
         first = clips[first_rally(clips)]
         self.assertTrue(first[0] < 13 < first[1], first)
         self.assertIsNone(first_rally(clips[:4]))
+
+    def test_refused_folder(self):
+        """Windows refuses writing, for example on a locked card: one attempt and no endless loop."""
+        from unittest import mock
+        import pipeline
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertTrue(pipeline.writable(folder))
+            self.assertEqual(list(Path(folder).iterdir()), [])
+            with mock.patch("pipeline.os.open", side_effect=PermissionError) as attempt:
+                self.assertFalse(pipeline.writable(folder))
+            self.assertEqual(attempt.call_count, 1)
+            self.assertFalse(pipeline.writable(Path(folder) / "missing"))
+
+    def test_silent_ffmpeg(self):
+        """Cancel works and a stuck disk is noticed although FFmpeg prints nothing."""
+        import time
+        from threading import Timer
+        import pipeline
+        endless = ["-re", "-f", "lavfi", "-i", "color=s=16x16", "-f", "null", "-"]
+        stop, begin = Event(), time.monotonic()
+        Timer(.5, stop.set).start()
+        with self.assertRaises(Cancelled):
+            pipeline.run(Path("x"), endless, stop, lambda line: None, patience=60)
+        with self.assertRaisesRegex(RuntimeError, "two minutes"):
+            pipeline.run(Path("x"), endless, Event(), lambda line: None, patience=.5)
+        self.assertLess(time.monotonic() - begin, 10)
+
+    def test_full_disk(self):
+        from unittest import mock
+        import pipeline
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "a.mp4"
+            source.write_bytes(bytes(10_000))
+            with mock.patch("pipeline.shutil.disk_usage", return_value=mock.Mock(free=2900)):
+                self.assertEqual(pipeline.shortage(source, [(1, 3)], 10, tmp), ("0.0", "0.0"))
+                self.assertIsNone(pipeline.shortage(source, [(1, 2)], 10, tmp))
+
+    def test_feedback(self):
+        """The report holds the corrections, but no name, and its contents are fixed."""
+        import feedback
+        found = [(0, 4, False), (6, 10, True), (11, 15, True), (20, 30, True), (40, 50, True), (60, 66, True)]
+        r = Rallies([list(c) for c in found], 90, "SECRET")
+        self.assertFalse(any(feedback.changes(found, r.rows).values()))
+        r.rename(1, "SECRET name")
+        self.assertFalse(any(feedback.changes(found, r.rows).values()))
+        r.index = 1
+        r.edit("merge", 0)
+        r.index = 2
+        r.edit("split", 25)
+        r.index = 4
+        r.edit("end", 52)
+        r.index = 5
+        r.edit("remove", 0)
+        r.edit("add", 70)
+        r.keep(True, 0)
+        self.assertEqual(feedback.changes(found, r.rows),
+                         {"merged": 1, "split": 1, "added": 1, "removed": 1, "moved": 1, "selected": 1})
+        data = feedback.report([1.234] * 9, [2], 90, [(0, 0)], found, None, r.rows)
+        self.assertEqual(set(data), {"format", "id", "consent", "app", "platform", "duration", "court", "motion",
+                                     "hits", "detected", "first", "final", "changes", "complete"})
+        self.assertNotIn(b"SECRET", feedback.packed(data))
+        self.assertEqual(data["final"][-1], {"start": 70, "end": 75, "selected": True, "start_set": True, "end_set": False})
 
     def test_unsure(self):
         rows = Rallies([[0, 4, False], [5, 9, True]], 20, "A")

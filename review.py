@@ -44,7 +44,7 @@ def preview(path, t, width=560, height=316, pad=True):
 
 
 def review(root, path, clips, info, expected, base="Rally"):
-    """Check, select and name the rallies. Returns ([(start, end, name)], base name), [] if cancelled."""
+    """Check, select and name the rallies. Returns ([(start, end, name)], base name, all rows), [] if cancelled."""
     duration = info["duration"]
     list_ = Rallies(clips, duration, base)
     win = tk.Toplevel(root)
@@ -52,6 +52,7 @@ def review(root, path, clips, info, expected, base="Rally"):
     win.geometry(f"{int(win.winfo_screenwidth()*.86)}x{int(win.winfo_screenheight()*.82)}")
     scale = win.winfo_fpixels("1i") / 96
     result = []
+    listed = []  # What the list shows now.
     naming_field = []  # Ends the rename that is open, if any.
     pad = int(8 * scale)
     page = ttk.Frame(win, padding=pad * 3 // 2)
@@ -155,18 +156,20 @@ def review(root, path, clips, info, expected, base="Rally"):
 
     # ---- List ----
     def refresh():
-        names, width = list_.names(), len(tree.get_children())
-        rows = list_.rows
-        if width != len(rows):
+        names, rows = list_.names(), list_.rows
+        if len(listed) != len(rows):
             tree.delete(*tree.get_children())
             for i in range(len(rows)):
                 tree.insert("", "end", iid=str(i))
+            listed[:] = [None] * len(rows)
         for i, (row, label) in enumerate(zip(rows, names)):
-            tree.item(str(i), tags=() if label else ("off",), values=(
-                label or tr("decides serve" if row["first"] else "not exported" if row["sure"] else "unsure"),
-                time_text(row["start"]), time_text(row["end"]),
-                time_text(round(row["end"]) - round(row["start"]), short=True)))
-            mark(str(i), label)
+            values = (label or tr("decides serve" if row["first"] else "not exported" if row["sure"] else "unsure"),
+                      time_text(row["start"]), time_text(row["end"]),
+                      time_text(round(row["end"]) - round(row["start"]), short=True))
+            if listed[i] != (values, bool(label)):  # Only what changed, a long match has many rows.
+                listed[i] = values, bool(label)
+                tree.item(str(i), tags=() if label else ("off",), values=values)
+                mark(str(i), label)
         if rows:
             tree.selection_set(str(list_.index))
             tree.focus(str(list_.index))
@@ -299,18 +302,20 @@ def review(root, path, clips, info, expected, base="Rally"):
         list_.base = name.get()
         refresh()
 
+    def leave():
+        win.withdraw()
+        player.close(win.destroy)
+
     def accept():
         finish_rename()
         result[:] = list_.result()
-        player.close()
-        win.destroy()
+        leave()
 
     def cancel():
         if list_.past and not messagebox.askyesno(tr("Review rallies"), tr(
                 "Close without exporting? Your changes will be lost."), parent=win):
             return
-        player.close()
-        win.destroy()
+        leave()
 
     button(transport, "Play rally", play_rally)
     button(transport, "Play", player.toggle, "play")
@@ -381,4 +386,4 @@ def review(root, path, clips, info, expected, base="Rally"):
     finally:
         player.close()
         root.deiconify()
-    return result, name.get()
+    return result, name.get(), list_.rows
