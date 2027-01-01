@@ -245,11 +245,3 @@ def opening(clips):
     if sum(clip[2] for clip in clips) >= MATCH and clips[0][0] < .5 and clips[0][1] < OPENING:
         clips[0][2] = False
     return clips
-
-
-def first_rally(clips):
-    """Index of the rally that only decides who serves first, or None.
-
-    It looks like any other rally, so this is simply the first one."""
-    sure = [i for i, clip in enumerate(clips) if clip[2]]
-    return sure[0] if len(sure) >= MATCH else None

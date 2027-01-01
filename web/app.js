@@ -1,12 +1,12 @@
-import { find, firstRally, impacts } from './detector.js';
+import { find, impacts } from './detector.js';
 import { language, switchLanguage, tr, translatePage } from './language.js';
 
 const $ = id => document.getElementById(id);
 translatePage();
 const video = $('video'), seek = $('seek');
 const START = [[.25, .3], [.75, .3], [.92, .95], [.08, .95]];
-const VERSION = 'rally-5';  // As in sw.js.
-let report = null, untouched = '';  // What the detector found, and the list before any correction.
+const VERSION = 'rally-8';  // As in sw.js.
+let report = null, untouched = '';  // What the detector found (null: marked by hand), and the list before any correction.
 let corners = START.map(p => [...p]), info = null, source = '', name = '';
 let rallies = [], chosen = 0, history = [], made = null, ready = [], playUntil = null, lock = null, busy = false;
 
@@ -85,7 +85,8 @@ $('file').onchange = async event => {
     await ask('clear');
     info = null;
     movie = file;
-    partial = null;
+    partial = report = null;
+    rallies = [];
     info = await (opened = ask('open', { file }));
     if (source) URL.revokeObjectURL(source);
     source = URL.createObjectURL(file);
@@ -141,8 +142,6 @@ document.querySelectorAll('[data-language]').forEach(flag => {
   flag.setAttribute('aria-pressed', flag.dataset.language === language);
   flag.onclick = () => switchLanguage(flag.dataset.language);
 });
-try { $('first').checked = localStorage.getItem('first') !== 'no'; } catch { /* Private windows may refuse. */ }
-$('first').onchange = () => { try { localStorage.setItem('first', $('first').checked ? 'yes' : 'no'); } catch { /* Not remembered. */ } };
 $('area-court').onchange = $('area-all').onchange = drawCourt;
 
 // ---- Player ----
@@ -150,9 +149,10 @@ function jump(t) {
   video.currentTime = Math.min(Math.max(0, t), Math.max(0, info.duration - .05));
   seek.value = t;
   $('clock').textContent = time(t);
+  follow(t);
   drawHead();
 }
-seek.oninput = () => { playUntil = null; video.pause(); jump(+seek.value); drawHead(); };
+seek.oninput = () => { playUntil = null; video.pause(); jump(+seek.value); };
 $('play').onclick = () => { playUntil = null; video.paused ? video.play().catch(() => {}) : video.pause(); };
 video.onplay = () => { $('play').textContent = tr('Pause'); };
 video.onpause = () => {
@@ -161,13 +161,20 @@ video.onpause = () => {
   // Edits use the slider, so it must match the picture that is shown.
   seek.value = video.currentTime;
   $('clock').textContent = time(video.currentTime);
+  follow(video.currentTime);
   drawHead();
 };
 video.ontimeupdate = () => {
   if (video.seeking || video.paused) return;
+  if (playUntil !== null && video.currentTime >= playUntil) {  // Back to the exact end, not into the next rally.
+    const end = playUntil;
+    playUntil = null;
+    video.pause();
+    return jump(end);
+  }
   seek.value = video.currentTime;
   $('clock').textContent = time(video.currentTime);
-  if (playUntil !== null && video.currentTime >= playUntil) { video.pause(); playUntil = null; }
+  follow(video.currentTime);
   drawHead();
 };
 video.onerror = () => { if (info) say('The preview cannot play this video here, but finding rallies may still work.'); };
@@ -244,6 +251,7 @@ async function watch(court, share) {
 }
 
 $('find').onclick = async () => {
+  if (!report && rallies.length && !confirm(tr('This replaces the rallies you marked by hand: {0}. Continue?', rallies.length))) return;
   const court = byCourt() ? corners.map(p => [...p]) : null;
   try {
     await run('Watching the court', async () => {
@@ -251,24 +259,31 @@ $('find').onclick = async () => {
       const motion = await watch(court, share);
       const hits = share < 1 ? await listen() : [];
       globalThis.signals = { motion, hits, rallies: find(motion, hits, info.duration, !!court) };  // For test_web.py.
-      const first = $('first').checked ? firstRally(globalThis.signals.rallies) : -1;
-      rallies = globalThis.signals.rallies.map(([a, b, sure], i) => ({ a, b, keep: sure && i !== first, first: i === first }));
-      report = { court: !!court, first: first < 0 ? null : first, ...globalThis.signals };
+      rallies = globalThis.signals.rallies.map(([a, b, sure]) => ({ a, b, keep: sure }));
+      report = { court: !!court, ...globalThis.signals };
       untouched = plain();
     });
     fresh();
     remember();
-    const unsure = rallies.filter(r => !r.keep && !r.first).length, notes = [];
-    if (rallies.some(r => r.first)) notes.push(tr('The first rally is not selected, because it decides the serve.'));
-    if (unsure) notes.push(tr(unsure === 1 ? '{0} unsure part is not selected. Tick what is a rally.'
+    const unsure = rallies.filter(r => !r.keep).length;
+    if (unsure) say(tr(unsure === 1 ? '{0} unsure part is not selected. Tick what is a rally.'
       : '{0} unsure parts are not selected. Tick what is a rally.', unsure));
-    say(notes.join(' '));
     if (rallies.length) jump(rallies[chosen].a);
     else say('No rallies found. Check the outline of your court, or add rallies by hand.');
   } catch (error) {
     toCourt();
     if (!error.stopped) say(error.message);
   }
+};
+
+// Without a search: the user marks the rallies while the video plays. A second tap goes back to the same list.
+$('manual').onclick = () => {
+  if (report && rallies.length && !confirm(tr('You start with an empty list. The rallies that were found are removed. Continue?'))) return;
+  if (report) rallies = [];
+  report = null;
+  fresh();
+  jump(rallies.at(-1)?.b ?? 0);
+  say('Play the video. Tap "Set serve here" when a rally starts and "Set end here" when it is over.');
 };
 
 function fresh() {
@@ -385,12 +400,12 @@ function draw() {
     row.className = i === chosen ? 'on' : '';
     Object.assign(box, { type: 'checkbox', checked: r.keep, id: `keep-${i}`, onchange: () => { r.keep = box.checked; changed(); } });
     box.setAttribute('aria-label', tr('Save rally {0}', i + 1));
-    for (const text of [tr(r.first ? 'Rally {0}, decides serve' : 'Rally {0}', i + 1), tr('{0} to {1}', time(r.a), time(r.b))]) {
+    for (const text of [tr('Rally {0}', i + 1), report || r.bSet ? tr('{0} to {1}', time(r.a), time(r.b)) : tr('{0}, end not set', time(r.a))]) {
       const span = document.createElement('span');
       span.textContent = text;
       button.append(span);
     }
-    button.onclick = () => { chosen = i; draw(); jump(r.a); playUntil = r.b; video.play().catch(() => {}); };
+    button.onclick = () => { chosen = i; jump(r.a); draw(); playUntil = r.b; video.play().catch(() => {}); };
     row.append(box, button);
     return row;
   }));
@@ -419,36 +434,49 @@ function drawSave() {
     $('save-note').textContent = tr('Check Photos before you delete the original. Any change above lets you create the clips again.');
   }
 }
+// The rally that is seen becomes the chosen one, so the buttons work on it. Between two rallies the last one stays.
+function follow(t) {
+  const r = rallies[chosen];
+  if ($('result').hidden || (r && t >= r.a - .02 && t <= r.b + .02)) return;
+  const hit = rallies.findIndex(o => t >= o.a && t < o.b);
+  if (hit >= 0 && hit !== chosen) { chosen = hit; draw(); }
+}
 function drawHead() {
   const head = $('timeline').querySelector('b');
   if (head) head.style.left = +seek.value / info.duration * 100 + '%';
 }
 $('timeline').onpointerdown = event => {
   const box = $('timeline').getBoundingClientRect(), t = (event.clientX - box.left) / box.width * info.duration;
-  const hit = rallies.findIndex(r => t >= r.a && t <= r.b);
   playUntil = null;
   video.pause();
-  if (hit >= 0 && hit !== chosen) { chosen = hit; draw(); }
   jump(t);
-  drawHead();
 };
 document.querySelectorAll('[data-edit]').forEach(button => { button.onclick = () => edit(button.dataset.edit); });
 
 function edit(action) {
   say();
-  const t = +seek.value, r = rallies[chosen], before = JSON.stringify([rallies, chosen]);
+  const t = video.paused || video.seeking ? +seek.value : video.currentTime, before = JSON.stringify([rallies, chosen]);
+  const free = t + .1 <= info.duration && rallies.every(o => t >= o.b || t + .1 <= o.a);
+  if (!report) playUntil = null;  // The video goes on to the next rally.
+  if (action === 'start' && rallies.every(o => t >= o.b || t <= o.a)) {
+    // Between two rallies it is the start of the next one. By hand a new rally, unless one begins within 5 s.
+    const after = rallies.findIndex(o => t <= o.a);
+    if (!report && (after < 0 || rallies[after].a >= t + 5)) action = 'add';
+    else if (after >= 0) chosen = after;
+  }
+  const r = rallies[chosen];
   const low = rallies[chosen - 1]?.b ?? 0, next = rallies[chosen + 1], high = next?.a ?? info.duration;
   if (action === 'undo') {
     if (history.length) [rallies, chosen] = JSON.parse(history.pop());
     return changed();
   }
-  if (action === 'start' && r && t >= low && t <= r.b - .1) Object.assign(r, { a: t, aSet: true });
+  if (action === 'start' && r && t >= low && t <= r.b - .1) Object.assign(r, { a: t, aSet: true }, !report && !r.bSet && { b: Math.min(t + 5, high) });
   else if (action === 'end' && r && t >= r.a + .1 && t <= high) Object.assign(r, { b: t, bSet: true });
   else if (action === 'split' && r && t >= r.a + .1 && t <= r.b - .1) {
     rallies.splice(chosen, 1, { ...r, b: t, bSet: true }, { ...r, a: t, aSet: true });
     chosen++;
   } else if (action === 'merge' && r && next) rallies.splice(chosen, 2, { a: r.a, b: next.b, aSet: r.aSet, bSet: next.bSet, keep: true });
-  else if (action === 'add' && t + .1 <= info.duration && rallies.every(o => t >= o.b || t + .1 <= o.a)) {
+  else if (action === 'add' && free) {
     chosen = rallies.filter(o => o.b <= t).length;
     rallies.splice(chosen, 0, { a: t, b: Math.min(t + 5, rallies[chosen]?.a ?? info.duration), aSet: true, keep: true });
   } else return say('Not possible at this position. Rallies stay in order and cannot overlap.');
@@ -459,6 +487,8 @@ function edit(action) {
 // ---- Create and save clips ----
 $('save').onclick = async () => {
   if (ready.length) return shareNext();
+  const open = report ? 0 : rallies.filter(r => r.keep && !r.bSet).length;
+  if (open && !confirm(tr('Rallies without an end: {0}. Their clips are at most 5 seconds long. Create them anyway?', open))) return;
   const jobs = rallies.map((r, i) => ({ ...r, i })).filter(r => r.keep), done = [];
   const finish = () => {
     made = done.length ? done : null;
@@ -549,7 +579,7 @@ function shared() {
   return JSON.stringify({ format: 1, id: number16,
     consent: 1, app: VERSION, platform: 'web', duration: number(info.duration), court: report.court,
     motion: report.motion.map(number), hits: report.hits.map(number),
-    detected: report.rallies.map(([a, b, sure]) => [number(a), number(b), !!sure]), first: report.first,
+    detected: report.rallies.map(([a, b, sure]) => [number(a), number(b), !!sure]),
     final: rallies.map(r => ({ start: number(r.a), end: number(r.b), selected: !!r.keep, start_set: !!r.aSet, end_set: !!r.bSet })),
     complete: $('share-whole').checked });
 }

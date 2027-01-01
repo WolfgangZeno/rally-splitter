@@ -18,10 +18,15 @@ never uploaded.
    their heads. Only movement inside the outline then counts. Sound is ignored, because it may come
    from another court.
 3. Check the rallies: play them, choose which to export, and correct the start or end where needed.
-   The first rally is not selected, because it often only decides who serves first (this can be turned off).
-   On Windows you can also name the clips, add a rally that was missed, and undo changes.
+   On Windows you can play at 1.5 or 2 times the speed and go through the rallies with the keys Up and Down. In the list
+   and on the timeline green is the current rally and blue is exported. You can also name the clips, add a rally that was missed, and undo changes.
 4. Export. Clips keep the original quality, resolution and frame rate, because the video is copied and
    not compressed again.
+
+**Manual mode:** if the automatic search does not work for your video, mark the rallies yourself. On Windows turn on
+"Manual mode" and choose the video, on the iPhone tap "Mark rallies by hand". Play the video, press "Set serve" when a
+rally starts and "Set end" when it is over (on Windows also the keys S and E). The video keeps running, and your marks
+are kept if you stop in between.
 
 **Updates (Windows):** the app looks for a new version on GitHub when it starts and installs it when you
 click Update. This check sends nothing about you or your videos. Setup removes the old version and keeps FFmpeg
@@ -39,6 +44,8 @@ first, and without your OK nothing is sent.
   at the latest. Your IP address is needed for the connection but is not stored with the report. "Delete shared
   corrections" in the main window takes back everything sent from this PC. The switch "Help improve the detection"
   turns the question off.
+- After manual mode on Windows the app asks as well. Your marks are useful only together with the movement values, so it
+  measures them first, which takes as long as the automatic search. Then it asks again before anything is sent.
 - On the iPhone the app sends nothing itself: it makes a small file, and you choose in the share window who gets it.
 
 **Windows warns about an unknown publisher** because the installer is not signed. Choose
@@ -56,9 +63,7 @@ the phone, so leave enough space. From the photo library iOS may convert the vid
   the matches.
 - A failed serve now gets a clip of its own. It can still be joined with the next rally if the players serve
   again within about 5 seconds, and a very short one may be missed.
-- The app cannot recognise the rally that only decides who serves first. It takes the first rally of a
-  recording for it, lists it and does not select it. Turn this off if your first rally counts. It looks only
-  at the start of the video, not at a second match in the same recording.
+- A rally that only decides who serves first is listed like any other. Deselect it if you do not want the clip.
 - Clips often run a few seconds past the point, and walking between points can produce extra clips.
 - The camera must stand still.
 - Copied clips start at the keyframe before the rally and tell the player to skip to the right frame.

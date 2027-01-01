@@ -10,6 +10,7 @@ import sys
 import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
+import urllib.error
 import urllib.request
 
 try:
@@ -23,7 +24,7 @@ from settings import load_settings, save_settings
 from version import VERSION
 
 ADDRESS = "https://rally-reports.rally-splitter.workers.dev"  # Receives the reports, see evaluation/receiver.js.
-CONSENT = 1  # Number of the consent text. Raise it when the text or the contents change.
+CONSENT = 2  # Number of the consent text. Raise it when the text or the contents change.
 
 
 def changes(detected, rows):
@@ -36,17 +37,17 @@ def changes(detected, rows):
             "added": sum(not s for s in sources), "removed": sum(not p for p in parts),
             "moved": sum(len(s) == 1 and any(len(p) == 1 and p[0] == span for p in parts) and (row["a_set"] or row["b_set"])
                          for row, span, s in zip(rows, spans, sources)),
-            "selected": sum(row["keep"] != (row["sure"] and not row["first"]) for row in rows)}
+            "selected": sum(row["keep"] != row["sure"] for row in rows)}
 
 
-def report(motion, hits, duration, court, detected, first, rows):
+def report(motion, hits, duration, court, detected, rows, manual=False):
     """The only place that decides what is sent. Never copy rows, settings or error texts into it."""
     number = lambda value: round(float(value), 2)
-    return {"format": 1, "id": secrets.token_hex(16), "consent": CONSENT, "app": VERSION, "platform": "windows",
+    return {"format": 1, "id": secrets.token_hex(16), "consent": CONSENT, "app": VERSION,
+            "platform": "windows manual" if manual else "windows",
             "duration": number(duration), "court": bool(court),
             "motion": [number(v) for v in motion], "hits": [number(v) for v in hits],
             "detected": [[number(a), number(b), bool(sure)] for a, b, sure in detected],
-            "first": first,
             "final": [{"start": number(r["start"]), "end": number(r["end"]), "selected": bool(r["keep"]),
                        "start_set": bool(r["a_set"]), "end_set": bool(r["b_set"])} for r in rows],
             "changes": changes(detected, rows), "complete": False}
@@ -144,13 +145,19 @@ def ask(root, data, done=lambda: None):
     page = ttk.Frame(win, padding=gap * 3)
     page.pack()
     wide = round(470 * scale)
-    ttk.Label(page, text=tr("Share your corrections?"), font=look.SUBTITLE).pack(anchor="w")
+    manual = data["platform"] == "windows manual"
+    ttk.Label(page, text=tr("Share your rallies?" if manual else "Share your corrections?"), font=look.SUBTITLE).pack(anchor="w")
     names = {"merged": "{0} merged", "split": "{0} split", "added": "{0} added", "removed": "{0} removed",
              "moved": "{0} with a new start or end", "selected": "{0} selected or deselected"}
     done_ = ", ".join(tr(text, data["changes"][key]) for key, text in names.items() if data["changes"][key])
     for text, style in (
-            (tr("You corrected the rallies: {0}. The developer can use this to find rallies better.", done_), "TLabel"),
+            (tr("You marked {0} rallies by hand. The developer can use this to find rallies better.", len(data["final"]))
+             if manual else
+             tr("You corrected the rallies: {0}. The developer can use this to find rallies better.", done_), "TLabel"),
             (tr("Shared: how much moved on the court (5 numbers per second), the times of racket hits, the length of the "
+                "video, whether a court was marked, the rallies that the app finds itself, the rallies you marked, your answer "
+                "below, the version of the app and a random number." if manual else
+                "Shared: how much moved on the court (5 numbers per second), the times of racket hits, the length of the "
                 "video, whether a court was marked, the rallies found, your corrections, your answer below, the version of the "
                 "app and a random number.") + "\n" +
              tr("Not shared: the video, pictures, sound, names of files or clips, or anything about you."), "Muted.TLabel"),
@@ -190,12 +197,10 @@ def ask(root, data, done=lambda: None):
         body = filled()
 
         def finished(error):
-            if error is None:
-                save_settings(reports=sent() + [body["id"]])
             if not win.winfo_exists():
                 return
             if error is None:
-                messagebox.showinfo("Rally Splitter", tr("Thank you. Your corrections were sent."), parent=win)
+                messagebox.showinfo("Rally Splitter", tr("Thank you. The data was sent."), parent=win)
                 leave()
                 return
             for item in buttons:
@@ -204,7 +209,17 @@ def ask(root, data, done=lambda: None):
             if len(buttons) == 3:
                 buttons.append(ttk.Button(foot, text=tr("Save as a file"), command=save))
                 buttons[3].pack(side="right", padx=(gap, 0))
-        background(root, lambda: request("PUT", body["id"], packed(body)), finished)
+        # Kept before sending: if only the answer gets lost, the report can still be deleted.
+        if body["id"] not in sent():
+            save_settings(reports=sent() + [body["id"]])
+
+        def put():
+            try:
+                request("PUT", body["id"], packed(body))
+            except urllib.error.HTTPError as exc:
+                if exc.code != 409:  # It is there already, from an attempt whose answer got lost.
+                    raise
+        background(root, put, finished)
 
     buttons = [ttk.Button(foot, text=tr("Send"), command=send),
                ttk.Button(foot, text=tr("No, thanks"), command=leave),

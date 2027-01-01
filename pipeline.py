@@ -1,5 +1,6 @@
 """Local video processing and export. No GUI dependencies."""
 import array
+import contextlib
 import ctypes
 from ctypes import wintypes
 import math
@@ -23,7 +24,7 @@ SILENCE = 120  # Seconds without any result after which the disk or the graphics
 
 
 class Cancelled(Exception):
-    pass
+    saved = None, 0  # The folder and the number of clips that were saved before.
 
 
 def binary():
@@ -354,7 +355,13 @@ def export(source, clips, stop, report, fast=True, names=None, target=None, info
                     if attempt == len(commands) or not source.exists() or shutil.disk_usage(folder).free < 1e8:
                         raise
             temp.rename(target)
+        except Cancelled as exc:
+            exc.saved = folder, i
+            raise
         finally:
             temp.unlink(missing_ok=True)
+            if not i and not target.exists():  # Nothing was saved, so leave nothing behind.
+                with contextlib.suppress(OSError):
+                    folder.rmdir()
     report(100, tr("Complete"))
     return folder, clips

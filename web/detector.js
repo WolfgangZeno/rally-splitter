@@ -222,12 +222,6 @@ function opening(clips) {
   return clips;
 }
 
-// Index of the rally that only decides who serves first, or -1. An excerpt has none.
-export function firstRally(clips) {
-  const sure = clips.flatMap(([, , certain], i) => certain ? [i] : []);
-  return sure.length >= MATCH ? sure[0] : -1;
-}
-
 // Mask of the marked court: bounding box as fractions, one byte per cell, covered share.
 export function courtMask(court, width, height) {
   const clamp = v => Math.min(1, Math.max(0, v));

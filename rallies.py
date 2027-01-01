@@ -4,6 +4,7 @@ import re
 
 from language import tr
 
+NEW = 5  # Seconds of a rally that was added, until its end is set.
 RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{p}{n}" for p in ("COM", "LPT") for n in range(1, 10))}
 
 
@@ -36,23 +37,32 @@ def clip_names(base, count, own=()):
 
 
 class Rallies:
-    def __init__(self, clips, duration, base="Rally"):
-        self.duration, self.base = duration, base
-        # A clip may carry a third value: False if it is probably not a rally, "first" if it is the rally
-        # that only decides who serves. Both are listed but not selected.
-        self.rows = [self.row(a, b, keep=kind == [True], sure=kind == [True], first=kind == ["first"])
-                     for a, b, kind in ([a, b, kind or [True]] for a, b, *kind in clips)]
+    def __init__(self, clips, duration, base="Rally", manual=False):
+        """clips are [start, end, sure], or in manual mode the rows of an earlier review."""
+        self.duration, self.base, self.manual = duration, base, manual
+        # What is probably not a rally is listed but not selected.
+        self.rows = [dict(row) for row in clips] if manual else [
+            self.row(a, b, keep=all(sure), sure=all(sure)) for a, b, *sure in clips]
         self.index = next((i for i, row in enumerate(self.rows) if row["keep"]), 0)
         self.past, self.future = [], []
 
     @staticmethod
-    def row(start, end, name=None, keep=True, sure=True, first=False):
-        return {"start": start, "end": end, "name": name, "keep": keep, "sure": sure, "first": first,
+    def row(start, end, name=None, keep=True, sure=True):
+        return {"start": start, "end": end, "name": name, "keep": keep, "sure": sure,
                 "a_set": False, "b_set": False}  # Start and end chosen by the user, for the feedback.
 
     @property
     def current(self):
         return self.rows[self.index] if self.rows else None
+
+    def follow(self, t):
+        """The rally at time t becomes the current one. Between two rallies the last one stays. True if it changed."""
+        row = self.current
+        if row and row["start"] - .02 <= t <= row["end"] + .02:
+            return False  # Also at its very end, where the next one may begin.
+        hit = next((i for i, r in enumerate(self.rows) if r["start"] <= t < r["end"]), self.index)
+        changed, self.index = hit != self.index, hit
+        return changed
 
     def remember(self):
         self.past.append((copy.deepcopy(self.rows), self.index))
@@ -86,37 +96,66 @@ class Rallies:
             self.remember()
             self.rows[i]["name"] = name
 
+    def can(self, action, t):
+        """Whether edit() is possible at time t. Rallies stay in order and never overlap."""
+        i, row, rows = self.index, self.current, self.rows
+        if action == "add":
+            return t + .1 <= self.duration and all(t >= r["end"] or t + .1 <= r["start"] for r in rows)
+        if action == "start":
+            return self.served(t) is not None
+        if not row:
+            return False
+        if action == "end":
+            return row["start"] + .1 <= t <= (rows[i+1]["start"] if i+1 < len(rows) else self.duration)
+        if action == "split":
+            return row["start"] + .1 <= t <= row["end"] - .1
+        return action == "remove" or action == "merge" and i+1 < len(rows)
+
+    def served(self, t):
+        """Index of the rally whose serve can be set at time t, None if there is none.
+
+        Between two rallies that is the next one. In manual mode a serve there begins a new rally (index -1), but up to
+        5 s before a rally it is the better start of that one."""
+        i, row, rows = self.index, self.current, self.rows
+        if all(t >= r["end"] or t <= r["start"] for r in rows):
+            after = next((k for k, r in enumerate(rows) if t <= r["start"]), None)
+            if self.manual and (after is None or rows[after]["start"] >= t + NEW):
+                return -1 if self.can("add", t) else None
+            return after
+        return i if (rows[i-1]["end"] if i else 0) <= t <= row["end"] - .1 else None
+
+    def open(self, row):
+        """Manual mode: the end of this rally was not set yet."""
+        return self.manual and not row["b_set"]
+
     def edit(self, action, t):
         """Change the current rally at time t. False if this is not possible there."""
-        i, row, rows = self.index, self.current, self.rows
-        lower = rows[i-1]["end"] if i else 0
-        upper = rows[i+1]["start"] if i+1 < len(rows) else self.duration
-        if action == "start" and row and lower <= t <= row["end"] - .1:
-            self.remember()
-            self.current.update(start=t, a_set=True)
-        elif action == "end" and row and row["start"] + .1 <= t <= upper:
-            self.remember()
-            self.current.update(end=t, b_set=True)
-        elif action == "split" and row and row["start"] + .1 <= t <= row["end"] - .1:
-            self.remember()
-            self.rows[i:i+1] = [{**row, "end": t, "b_set": True}, {**row, "start": t, "a_set": True, "name": None}]
-            self.index = i + 1
-        elif action == "merge" and i+1 < len(rows):
-            self.remember()
-            self.rows[i:i+2] = [{**row, "end": rows[i+1]["end"], "b_set": rows[i+1]["b_set"], "keep": True, "sure": True, "first": False}]
-        elif action == "remove" and row:
-            self.remember()
-            self.rows.pop(i)
-            self.index = max(0, min(i, len(self.rows) - 1))
-        elif (action == "add" and t + .1 <= self.duration
-              and all(t >= r["end"] or t + .1 <= r["start"] for r in rows)):
-            self.remember()
-            i = sum(r["end"] <= t for r in rows)
-            end = min(t + 5, rows[i]["start"] if i < len(rows) else self.duration)
-            self.rows.insert(i, {**self.row(t, end), "a_set": True})
-            self.index = i
-        else:
+        if not self.can(action, t):
             return False
+        self.remember()
+        if action == "start":
+            served = self.served(t)
+            self.index, action = (self.index, "add") if served < 0 else (served, action)
+        i, row, rows = self.index, self.current, self.rows
+        if action == "start":
+            row.update(start=t, a_set=True)
+            if self.open(row):
+                row["end"] = min(t + NEW, rows[i+1]["start"] if i+1 < len(rows) else self.duration)
+        elif action == "end":
+            row.update(end=t, b_set=True)
+        elif action == "split":
+            rows[i:i+1] = [{**row, "end": t, "b_set": True}, {**row, "start": t, "a_set": True, "name": None}]
+            self.index = i + 1
+        elif action == "merge":
+            rows[i:i+2] = [{**row, "end": rows[i+1]["end"], "b_set": rows[i+1]["b_set"], "keep": True, "sure": True}]
+        elif action == "remove":
+            rows.pop(i)
+            self.index = max(0, min(i, len(rows) - 1))
+        elif action == "add":
+            i = sum(r["end"] <= t for r in rows)
+            end = min(t + NEW, rows[i]["start"] if i < len(rows) else self.duration)
+            rows.insert(i, {**self.row(t, end), "a_set": True})
+            self.index = i
         return True
 
     def names(self):

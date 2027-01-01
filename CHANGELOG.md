@@ -1,5 +1,34 @@
 # Version history
 
+## 1.4.0 (2027-01-01)
+
+Windows and iPhone
+- New manual mode: no search, you mark every rally yourself. Play the video, press "Set serve" when a rally starts and
+  "Set end" when it is over, while the video keeps running. On Windows turn on "Manual mode" in the main window, on the
+  iPhone tap "Mark rallies by hand". Your marks are kept if you stop in between.
+- Removed: the option that took the first rally for the one that decides who serves. It is now treated like any other rally.
+
+Windows
+- The keys S and E set the serve and the end.
+- After manual mode you can share your marks to improve the detection. The app first asks, then measures the movement in
+  the video, shows what would be sent and asks again.
+- If the connection breaks while corrections are sent, they can still be deleted in the main window.
+- After Cancel the status says how many clips were already saved. If there are none, no empty folder stays behind.
+- Play the video in the review at 1.5 or 2 times the speed. The sound keeps its pitch, and the choice is remembered.
+- New buttons "Previous rally" and "Next rally" (also the keys Up and Down) and "Select" / "Deselect" for the
+  current rally, so that the mouse can stay beside the video.
+- With the mouse on a rally, in the list or on the timeline, a box marks it in both places and shows its name and times.
+- The list has no checkboxes any more. Colours show the state, as on the timeline: green is the current rally, blue is
+  exported, no colour is not exported.
+- Buttons that cannot work at the current position are grey, for example "Add rally" inside a rally.
+
+Windows and iPhone
+- The rally that you are watching is always the selected one. When the video plays or is moved into the next rally, the
+  list and the green block move with it, so that all buttons change the rally on the screen. Between two rallies the
+  last one stays selected.
+- "Set serve" between two rallies moves the start of the next one, so a serve that was found too late is easy to correct.
+- Windows: the buttons "Go to serve" and "Go to end" are gone. A click on a rally goes to its serve.
+
 ## 1.3.0 (2027-01-01)
 
 Windows

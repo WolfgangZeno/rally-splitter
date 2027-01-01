@@ -43,6 +43,7 @@ class Player:
         self.path, self.duration, self.moved, self.failed = str(path), duration, moved, failed
         w, h = info["size"]
         # Up to 60 fps for normal sizes. 4K decoding on the CPU leaves room for 30.
+        self.speed = 1
         self.rate = min(info["fps"] or 30, 60 if w * h <= 2_100_000 else 30)
         self.sound = bool(info["audio"])
         self.view = tk.Frame(parent, bg="", cursor="hand2")
@@ -173,11 +174,12 @@ class Player:
         until = min(end, start + PART)
         frames, size = queue.Queue(maxsize=16), self.size()
         clip = {"frames": frames, "size": size, "start": start, "until": until, "end": end,
-                "wav": None, "ready": threading.Event(), "clock": None, "number": self.run}
+                "wav": None, "ready": threading.Event(), "clock": None, "number": self.run,
+                "speed": self.speed, "rate": self.rate / self.speed}  # Pictures per second of the recording.
         self.clip = clip
         try:
             self.process = launch(
-                self.command(start, size, f"fps={self.rate}:start_time=0,", "-t", f"{until-start:.3f}"),
+                self.command(start, size, f"fps={clip['rate']:.4f}:start_time=0,", "-t", f"{until-start:.3f}"),
                 stdout=sp.PIPE, stderr=sp.DEVNULL, bufsize=0)
         except OSError as exc:
             self.playing = False
@@ -202,7 +204,7 @@ class Player:
                 if not count:
                     break
                 got += count
-            item = (clip["start"] + n / self.rate, bytes(data)) if got == length else None
+            item = (clip["start"] + n / clip["rate"], bytes(data)) if got == length else None
             while clip["number"] == self.run:
                 try:
                     clip["frames"].put(item, timeout=.2)
@@ -221,7 +223,7 @@ class Player:
                 os.close(handle)
                 clip["wav"] = name
                 sp.run([str(binary()), "-nostdin", "-v", "error", "-ss", f"{clip['start']:.3f}", "-i", self.path,
-                        "-t", f"{clip['until']-clip['start']:.3f}", "-map", "0:a:0", "-ac", "2", "-ar", "44100",
+                        "-t", f"{clip['until']-clip['start']:.3f}", "-map", "0:a:0", "-ac", "2", "-ar", "44100", "-af", f"atempo={clip['speed']}",
                         "-y", name], stdout=sp.DEVNULL, stderr=sp.DEVNULL, creationflags=HIDDEN, timeout=20)
         except (OSError, sp.TimeoutExpired):
             pass
@@ -252,8 +254,9 @@ class Player:
                     winsound.PlaySound(clip["wav"], winsound.SND_FILENAME | winsound.SND_ASYNC)
                 except RuntimeError:
                     pass  # No sound device.
-            clip["clock"] = time.perf_counter() - clip["start"]
-        now, due, finished = time.perf_counter() - clip["clock"], None, False
+            clip["clock"] = time.perf_counter()
+        now = clip["start"] + (time.perf_counter() - clip["clock"]) * clip["speed"]
+        due, finished = None, False
         while frames.queue and (frames.queue[0] is None or frames.queue[0][0] <= now):
             item = frames.get()
             if item is None:
@@ -272,6 +275,11 @@ class Player:
                 self.show(clip["until"])
             return
         self.view.after(4, self.advance, clip)
+
+    def set_speed(self, speed):
+        self.speed = speed
+        if self.playing:
+            self.play(self.position, self.limit)
 
     def stop(self):
         if self.playing:

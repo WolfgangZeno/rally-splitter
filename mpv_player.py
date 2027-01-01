@@ -171,6 +171,10 @@ class MpvPlayer:
         else:
             self.play(self.position, self.limit if self.position < self.limit - .1 else self.duration)
 
+    def set_speed(self, speed):
+        """mpv keeps the pitch of the sound."""
+        self.command("set", "speed", speed)
+
     def close(self, done=lambda: None):
         """done is called when mpv has ended. Meanwhile the window lives on, because mpv draws into it."""
         if not self.closed:

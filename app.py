@@ -19,7 +19,7 @@ except ImportError:  # The button still works without it.
     TkinterDnD = None
 
 from pipeline import analyze, awake, export, probe, shortage, writable, Cancelled
-from detector import find, first_rally
+from detector import find
 from court import choose_court
 import feedback
 import flags
@@ -27,7 +27,7 @@ import language
 from language import tr
 import updates
 from version import VERSION
-from rallies import clean_name, clip_names
+from rallies import clean_name, clip_names, Rallies
 from review import review, score_total
 from settings import keep_place, load_settings, save_settings
 
@@ -61,8 +61,8 @@ class App:
         self.name = tk.StringVar(value=clean_name(str(saved.get("name", "Rally"))))
         self.games = tk.StringVar()
         self.check, self.pick, self.fast = (tk.BooleanVar(value=True) for _ in range(3))
-        self.first = tk.BooleanVar(value=saved.get("first") is not False)
-        self.first.trace_add("write", lambda *_: save_settings(first=self.first.get()))
+        self.manual = tk.BooleanVar(value=saved.get("manual") is True)
+        self.manual.trace_add("write", lambda *_: (save_settings(manual=self.manual.get()), self.ready()))
         self.share = tk.BooleanVar(value=saved.get("share") is not False)
         self.share.trace_add("write", lambda *_: save_settings(share=self.share.get()))
         self.stop = threading.Event()
@@ -133,12 +133,13 @@ class App:
 
         options = card()
         self.inputs = [self.score, self.name_box, self.beside, self.other]
+        self.automatic = []  # Switches without a meaning in manual mode.
         for variable, title, detail in (
+                (self.manual, "Manual mode", "No search. You mark every rally yourself while you watch the video."),
                 (self.check, "Review before export", "Play, select, correct and name the rallies."),
                 (self.pick, "Mark my court", "For videos that also show other courts."),
-                (self.first, "First rally decides the serve", "It is listed but not selected. Turn off if it counts."),
                 (self.fast, "Keep original quality", "Fast. Turn off to convert the clips to H.264."),
-                (self.share, "Help improve the detection", "After a correction you are asked whether to share it.")):
+                (self.share, "Help improve the detection", "You are asked whether to share your corrections.")):
             row = options.grid_size()[1]
             space = (gap if row else 0, 0)
             ttk.Label(options, text=tr(title), font=look.STRONG).grid(row=row, column=0, sticky="w", pady=space)
@@ -146,10 +147,13 @@ class App:
             switch = ttk.Checkbutton(options, variable=variable, style="Switch.TCheckbutton")
             switch.grid(row=row, column=1, rowspan=2, sticky="e", pady=space)
             self.inputs.append(switch)
+            if variable in (self.check, self.pick):
+                self.automatic.append(switch)
         if feedback.sent():  # Withdrawing must be as easy as agreeing.
             self.forget = ttk.Button(options, text=tr("Delete shared corrections"), command=self.delete_sent)
             self.forget.grid(row=options.grid_size()[1], column=0, sticky="w", pady=(gap, 0))
             self.inputs.append(self.forget)
+        self.ready()
 
         self.choose = ttk.Button(page, text=tr("Choose video and split"), command=self.select, style="Accent.TButton")
         self.choose.grid(sticky="ew", pady=gap, ipady=gap // 2)
@@ -177,6 +181,11 @@ class App:
             page.dnd_bind("<<Drop>>", self.drop)
         except (AttributeError, RuntimeError, tk.TclError):
             self.status.config(text=tr("Ready for MP4 or MOV"))
+
+    def ready(self):
+        """Everything can be changed again, except what the manual mode does not use."""
+        for item in self.inputs:
+            item.config(state="disabled" if self.busy or self.manual.get() and item in self.automatic else "normal")
 
     def speak(self, code):
         """A flag was chosen. Not while a video is processed."""
@@ -317,78 +326,128 @@ class App:
         target = self.target or str(Path(path).absolute().parent)
         base = self.name.get()
         save_settings(name=base)
-        check, fast, skip, pick, expected = (self.check.get(), self.fast.get(), self.first.get(), self.pick.get(),
-                                             self.expected)
-        for item in (*self.inputs, self.renew):
-            item.config(state="disabled")
+        check, fast, pick, expected, manual = (self.check.get(), self.fast.get(), self.pick.get(), self.expected,
+                                               self.manual.get())
+
+        def task():
+            if not writable(target):  # Before the work, not after it: the disk may be missing or read-only.
+                raise OSError(tr("Clips cannot be saved in\n{0}\n\nChoose another folder with the button beside "
+                                 "\"Save clips to\".", target))
+            info, court, message, left_out, mine = probe(Path(path), self.stop), None, None, [], None
+            duration = info["duration"]
+            if manual:
+                video = [Path(path).name, Path(path).stat().st_size, round(duration, 1)]
+                clips, rows = self.ask("review", (Path(path), [], info, base, video))
+                if not clips:
+                    self.events.put(("idle", None, tr("Your marks are kept. Choose the video again to continue.")
+                                     if rows else None))
+                    return
+                mine = Path(path), info, rows
+            else:
+                if pick:
+                    court = self.ask("court", (Path(path), duration))
+                    if court is None:
+                        self.events.put(("idle", None, None))
+                        return
+                motion, hits, duration = analyze(Path(path), self.stop, self.report, court, info)
+                clips = find(motion, hits, duration, court)
+                if check or (expected and expected != sum(clip[2] for clip in clips)):
+                    detected = [tuple(clip) for clip in clips]
+                    clips, rows = self.ask("review", (Path(path), clips, info, base, None))
+                    if not clips:
+                        raise Cancelled
+                    if any(feedback.changes(detected, rows).values()):
+                        message = feedback.report(motion, hits, duration, court, detected, rows)
+                else:
+                    unsure = sum(not clip[2] for clip in clips)
+                    if unsure:
+                        left_out.append(tr("{0} unsure parts left out, turn on the review to see them", unsure))
+                    clips = [clip[:2] for clip in clips if clip[2]]
+                    clips = [(a, b, name) for (a, b), name in zip(clips, clip_names(base, len(clips)))]
+            names = [name for start, end, name in clips]
+            clips = [(start, end) for start, end, name in clips]
+            where = target
+            while fast and clips and (lack := shortage(path, clips, duration, where)):
+                other = self.ask("space", lack)  # The corrections must not be lost for this.
+                if not other:
+                    break  # As many as fit.
+                if writable(other):
+                    where = other
+            folder, clips = export(path, clips, self.stop, self.report, fast, names, where, info)
+            self.events.put(("done", folder, (len(clips), left_out, message, mine)))
+        self.run(task)
+
+    def run(self, task):
+        """Work in the background. Everything that reads the disk happens there, so the window always answers."""
         self.busy = True
+        self.ready()
+        self.renew.config(state="disabled")
         self.stop.clear()
         self.choose.config(text=tr("Cancel"))
         self.open.config(state="disabled")
         self.status.config(text=tr("Reading video details"))
         self.working(True)
 
-        def ask(kind, value):
-            """Let the user decide in the window. The PC may sleep meanwhile."""
-            answer = queue.Queue()
-            self.events.put((kind, value, answer))
-            awake(False)
-            value = answer.get()
-            awake(True)
-            return value
-
-        def worker():  # Everything that reads the disk happens here, so the window always answers.
+        def worker():
             try:
-                def report(p, s):
-                    self.events.put(("progress", p, s))
                 awake(True)
-                if not writable(target):  # Before the work, not after it: the disk may be missing or read-only.
-                    raise OSError(tr("Clips cannot be saved in\n{0}\n\nChoose another folder with the button beside "
-                                     "\"Save clips to\".", target))
-                info, court, message = probe(Path(path), self.stop), None, None
-                if pick:
-                    court = ask("court", (Path(path), info["duration"]))
-                    if court is None:
-                        self.events.put(("idle", None, None))
-                        return
-                motion, hits, duration = analyze(Path(path), self.stop, report, court, info)
-                clips = find(motion, hits, duration, court)
-                detected = [tuple(clip) for clip in clips]
-                first = first_rally(clips) if skip else None
-                if first is not None:
-                    clips[first][2] = "first"
-                sure = sum(clip[2] is True for clip in clips)
-                left_out = []
-                if check or (expected and expected != sure):
-                    clips, rows = ask("review", (Path(path), clips, info, base))
-                    if not clips:
-                        raise Cancelled
-                    if any(feedback.changes(detected, rows).values()):
-                        message = feedback.report(motion, hits, duration, court, detected, first, rows)
-                    names = [name for start, end, name in clips]
-                    clips = [(start, end) for start, end, name in clips]
-                else:
-                    unsure = sum(clip[2] is False for clip in clips)
-                    if first is not None:
-                        left_out.append(tr("first rally left out"))
-                    if unsure:
-                        left_out.append(tr("{0} unsure parts left out, turn on the review to see them", unsure))
-                    clips = [(a, b) for a, b, certain in clips if certain is True]
-                    names = clip_names(base, len(clips))
-                where = target
-                while fast and clips and (lack := shortage(path, clips, duration, where)):
-                    other = ask("space", lack)  # The corrections must not be lost for this.
-                    if not other:
-                        break  # As many as fit.
-                    if writable(other):
-                        where = other
-                folder, clips = export(path, clips, self.stop, report, fast, names, where, info)
-                self.events.put(("done", folder, (len(clips), left_out, message)))
-            except Cancelled:
-                self.events.put(("cancel", None, None))
+                task()
+            except Cancelled as exc:
+                self.events.put(("cancel", *exc.saved))
             except Exception as exc:
                 self.events.put(("error", None, str(exc)))
         threading.Thread(target=worker).start()
+
+    def report(self, percent, text):
+        self.events.put(("progress", percent, text))
+
+    def ask(self, kind, value):
+        """Called by the background work: let the user decide in the window. The PC may sleep meanwhile."""
+        answer = queue.Queue()
+        self.events.put((kind, value, answer))
+        awake(False)
+        value = answer.get()
+        awake(True)
+        return value
+
+    def measure(self, path, info, rows):
+        """After manual mode: marks help the developer only together with the movement in the video."""
+        saved = self.status["text"]
+
+        def task():
+            data, note = None, saved
+            try:
+                court = self.ask("court", (path, info["duration"]))
+                if court is not None:
+                    motion, hits, duration = analyze(path, self.stop, self.report, court, info)
+                    found = [tuple(clip) for clip in find(motion, hits, duration, court)]
+                    data = feedback.report(motion, hits, duration, court, found, rows, manual=True)
+            except Cancelled:
+                pass
+            except Exception as exc:  # The clips are saved all the same.
+                note = f"{saved}  /  {exc}"
+            self.events.put(("share", data, note))
+        self.run(task)
+
+    @staticmethod
+    def kept_marks():
+        kept = load_settings().get("marks")
+        return [k for k in kept if isinstance(k, dict) and {"video", "rows"} <= set(k)] if isinstance(kept, list) else []
+
+    def keep_marks(self, video, rows):
+        """The last ten videos that were marked by hand."""
+        others = [kept for kept in self.kept_marks() if kept["video"] != video]
+        save_settings(marks=[{"video": video, "rows": rows}, *others[:9]])
+
+    def marks(self, video):
+        """The rallies that were marked by hand in this video before, if the user wants to go on with them."""
+        rows = next((kept["rows"] for kept in self.kept_marks() if kept["video"] == video), None)
+        if (isinstance(rows, list) and rows and all(isinstance(r, dict) and set(r) == set(Rallies.row(0, 1)) for r in rows)
+                and messagebox.askyesno("Rally Splitter", tr(
+                    "You marked rallies in this video before: {0}.\n\nContinue with them? With No you start with an empty "
+                    "list.", len(rows)))):
+            return rows
+        return []
 
     def poll(self):
         while not self.events.empty():
@@ -444,8 +503,11 @@ class App:
                 try:
                     if not self.stop.is_set():
                         self.status.config(text=tr("Review rally boundaries"))
-                        path, clips, info, base = value
-                        answer, base, rows = review(self.root, path, clips, info, self.expected, base)
+                        path, clips, info, base, video = value
+                        if video:
+                            clips = self.marks(video)
+                        answer, base, rows = review(self.root, path, clips, info, self.expected, base, video and (
+                            lambda rows: self.keep_marks(video, rows)))
                         if answer:
                             self.name.set(base)
                             save_settings(name=base)
@@ -454,9 +516,8 @@ class App:
                 finally:
                     detail.put((answer, rows))
                 continue
-            for item in self.inputs:
-                item.config(state="normal")
             self.busy = False
+            self.ready()
             if self.closing:
                 self.root.destroy()
                 return
@@ -464,22 +525,35 @@ class App:
             self.renew.config(state="normal")
             self.working(False)
             if kind == "idle":
-                self.status.config(text=tr(READY))
+                self.status.config(text=detail or tr(READY))
+            elif kind == "share":
+                self.status.config(text=detail)
+                if value:
+                    feedback.ask(self.root, value, self.refresh)
             elif kind == "error":
                 self.status.config(text=tr("Could not finish processing"))
                 messagebox.showerror("Rally Splitter", detail)
             elif kind == "cancel":
-                self.status.config(text=tr("Stopped. Finished clips were kept."))
+                if detail:
+                    self.folder = value
+                    self.status.config(text=tr("Stopped. Clips already saved: {0}. They stay in the folder.", detail))
+                else:
+                    self.status.config(text=tr("Stopped. No clips were saved."))
             elif value:
                 self.folder = value
-                self.open.config(state="normal")
                 self.bar["value"] = 100
                 notes = [tr("{0} points expected", self.expected)] if self.expected else []
                 self.status.config(text="  /  ".join([tr("Saved {0} clips", detail[0]), *notes, *detail[1]]))
                 if detail[2] and self.share.get():
                     feedback.ask(self.root, detail[2], self.refresh)
+                elif detail[3] and self.share.get() and messagebox.askyesno(tr("Share your rallies?"), tr(
+                        "You marked the rallies by hand. The developer can use this to find rallies better.\n\nFor this "
+                        "the app has to measure the movement in the video now. That takes as long as the automatic search. "
+                        "Nothing is sent yet: afterwards you see what would be sent and decide.\n\nMeasure now?")):
+                    self.measure(*detail[3])
             else:
                 self.status.config(text=tr("No sustained movement detected."))
+            self.open.config(state="normal" if self.folder and not self.busy else "disabled")
         self.root.after(100, self.poll)
 
 

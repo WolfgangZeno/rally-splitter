@@ -7,7 +7,7 @@ import subprocess
 from threading import Event
 
 import language
-from detector import detect, find, first_rally, impacts, refine
+from detector import detect, find, impacts, refine
 from rallies import Rallies, clean_name, clip_names, time_text
 from review import score_total
 from pipeline import analyze, binary, court_mask, export, probe, split, Cancelled
@@ -177,22 +177,83 @@ class Tests(unittest.TestCase):
         finally:
             language.use("en")
 
-    def test_first_rally(self):
-        """The rally for the serve is listed, not selected, and no point."""
-        rows = Rallies([[0, 4, False], [5, 9, "first"], [10, 14, True]], 20, "A")
-        self.assertEqual((rows.index, rows.names()), (2, [None, None, "A_001"]))
-        self.assertEqual(sum(row["sure"] for row in rows.rows), 1)
-        self.assertEqual(Rallies([[1, 2]], 5).names(), ["Rally_001"])
+    def test_manual(self):
+        """Serve and end are set while the video runs. A serve at a free place begins a new rally."""
+        r = Rallies([], 100, "A", manual=True)
+        self.assertFalse(r.can("end", 10) or r.can("start", 99.95))
+        spans = lambda: [(row["start"], row["end"]) for row in r.rows]
+        for action, t in (("start", 10), ("end", 22), ("start", 30), ("end", 33), ("start", 50)):
+            r.follow(t)
+            self.assertTrue(r.edit(action, t), t)
+        self.assertEqual(spans(), [(10, 22), (30, 33), (50, 55)])
+        self.assertEqual([r.open(row) for row in r.rows], [False, False, True])
+        r.follow(51)
+        r.edit("start", 51)  # Inside a rally, or shortly before one: a better start.
+        r.follow(27)
+        r.edit("start", 27)
+        self.assertEqual((spans(), r.index), ([(10, 22), (27, 33), (51, 56)], 1))
+        r.edit("start", 40)  # Forgotten before, in the middle.
+        self.assertEqual((spans()[2], r.index), ((40, 45), 2))
+        r.undo()
+        self.assertEqual(len(r.rows), 3)
+        again = Rallies(r.rows, 100, "A", manual=True)
+        self.assertEqual((again.rows, again.names()), (r.rows, ["A_001", "A_002", "A_003"]))
+        self.assertFalse(Rallies([[10, 15]], 100).can("start", 40))  # Only in manual mode.
+
+    def test_lost_answer(self):
+        """A report whose answer got lost can still be deleted, and sending it again is no error."""
+        import settings, tkinter as tk
+        import urllib.error
+        from unittest import mock
+        import feedback
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(settings, "SETTINGS", Path(tmp) / "s.json"):
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                data = feedback.report([1], [], 9, None, [], [])
+                errors = [OSError(), urllib.error.HTTPError("", 409, "", None, None)]
+                with mock.patch.object(feedback, "request", side_effect=errors), mock.patch.object(
+                        feedback.messagebox, "showinfo") as thanks:
+                    win = feedback.ask(root, data)
+                    send = next(w for page in win.winfo_children() for foot in page.winfo_children()
+                                for w in foot.winfo_children() if w["text"] == "Send")
+                    for shown in (0, 1):
+                        send.invoke()
+                        for _ in range(30):
+                            root.after(20)
+                            root.update()
+                        self.assertEqual((feedback.sent(), thanks.call_count), ([data["id"]], shown))
+            finally:
+                root.destroy()
+
+    def test_cancelled_export(self):
+        """Saved clips stay and are counted, an empty folder does not."""
+        from unittest import mock
+        import pipeline
+        with tempfile.TemporaryDirectory() as tmp:
+            source, calls = Path(tmp) / "a.mp4", []
+            source.write_bytes(b"x")
+
+            def work(source, args, stop, consume):
+                calls.append(1)
+                if len(calls) > limit:
+                    raise Cancelled
+                Path(args[-1]).write_bytes(b"clip")
+            for limit, saved in ((0, 0), (1, 1)):
+                calls.clear()
+                with mock.patch("pipeline.run", work), self.assertRaises(Cancelled) as caught:
+                    pipeline.export(source, [(0, 1), (2, 3)], Event(), lambda *a: None, info={"audio": None, "codec": "h264"})
+                folder, count = caught.exception.saved
+                self.assertEqual((count, folder.exists()), (saved, bool(saved)))
+            self.assertEqual([p.name for p in folder.iterdir()], ["Rally_001.mp4"])
 
     def test_opening(self):
-        """Walking onto the court is not selected; the first rally after it decides the serve."""
+        """Walking onto the court is not selected, the first rally after it is."""
         game = ([.4] * 15 + [9, 11, 8, 10, 12, 9, 7, 10, 11, 9] * 4 + [4, 5, 4, 3, 5] * 8) * 6
         motion = [9, 12, 8, 11] * 5 + [.4] * 20 + game
         clips = find(motion, [], len(motion) / 5, True)
         self.assertEqual((clips[0][0], clips[0][2]), (0, False))
-        first = clips[first_rally(clips)]
-        self.assertTrue(first[0] < 13 < first[1], first)
-        self.assertIsNone(first_rally(clips[:4]))
+        self.assertTrue(clips[1][2] and clips[1][0] < 13 < clips[1][1], clips[1])
 
     def test_refused_folder(self):
         """Windows refuses writing, for example on a locked card: one attempt and no endless loop."""
@@ -250,11 +311,30 @@ class Tests(unittest.TestCase):
         r.keep(True, 0)
         self.assertEqual(feedback.changes(found, r.rows),
                          {"merged": 1, "split": 1, "added": 1, "removed": 1, "moved": 1, "selected": 1})
-        data = feedback.report([1.234] * 9, [2], 90, [(0, 0)], found, None, r.rows)
+        data = feedback.report([1.234] * 9, [2], 90, [(0, 0)], found, r.rows)
         self.assertEqual(set(data), {"format", "id", "consent", "app", "platform", "duration", "court", "motion",
-                                     "hits", "detected", "first", "final", "changes", "complete"})
+                                     "hits", "detected", "final", "changes", "complete"})
         self.assertNotIn(b"SECRET", feedback.packed(data))
+        hand = feedback.report([1.234] * 9, [2], 90, [(0, 0)], found, r.rows, manual=True)
+        self.assertEqual((set(hand), hand["platform"]), (set(data), "windows manual"))
         self.assertEqual(data["final"][-1], {"start": 70, "end": 75, "selected": True, "start_set": True, "end_set": False})
+
+    def test_follow(self):
+        """The rally on the screen is the one that is changed."""
+        r = Rallies([[0, 4], [4, 10], [12, 20]], 30, "A")
+        steps = [(3, 0), (4, 0), (4.1, 1), (9, 1), (11, 1), (12.5, 2), (25, 2), (11, 2), (1, 0)]
+        self.assertEqual([(t, r.follow(t) or r.index, r.index)[::2] for t, _ in steps], steps)
+        r.follow(13)
+        self.assertTrue(r.edit("end", 18))
+        self.assertEqual((r.rows[2]["end"], r.rows[0]["end"]), (18, 4))
+        able = lambda t: [a for a in ("start", "end", "split", "add", "merge") if r.can(a, t)]
+        self.assertEqual((able(15), able(11), able(19)), (["start", "end", "split"], ["start", "add"], ["end", "add"]))
+        r.follow(5)  # From the rally before into the pause: the serve is that of the next one.
+        self.assertFalse(r.follow(11))
+        self.assertTrue(r.edit("start", 11))
+        self.assertEqual((r.index, r.rows[1]["end"], r.rows[2]["start"], r.can("start", 25)), (2, 10, 11, False))
+        r.rows.clear()
+        self.assertFalse(r.follow(3))
 
     def test_unsure(self):
         rows = Rallies([[0, 4, False], [5, 9, True]], 20, "A")

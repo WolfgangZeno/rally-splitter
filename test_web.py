@@ -13,7 +13,7 @@ import tempfile
 import threading
 import unittest
 
-from detector import detect, find, first_rally, impacts, LEAD, COURT_LEAD
+from detector import detect, find, impacts, LEAD, COURT_LEAD
 from pipeline import analyze, binary, probe
 
 HERE = Path(__file__).parent
@@ -60,16 +60,15 @@ class Web(unittest.TestCase):
                 hits = sorted({round(rng.uniform(0, n / 5 + .1), 2) for _ in range(n // 5)})
                 sound = [rng.uniform(5, 40) * (30 if rng.random() < .04 else 1) for _ in range(n)]
                 cases.append([motion, hits, n / 5, sound, rng.choice([LEAD, COURT_LEAD])])
-        script = ("import {detect,find,firstRally,impacts} from './web/detector.js';let s='';"
+        script = ("import {detect,find,impacts} from './web/detector.js';let s='';"
                   "for await(const c of process.stdin)s+=c;"
-                  "console.log(JSON.stringify(JSON.parse(s).map(([m,h,d,l,p])=>[detect(m,h,d,p),impacts(l),find(m,h,d,p>1)]).map(r=>[...r,firstRally(r[2])])))")
+                  "console.log(JSON.stringify(JSON.parse(s).map(([m,h,d,l,p])=>[detect(m,h,d,p),impacts(l),find(m,h,d,p>1)])))")
         out = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(cases),
                              capture_output=True, text=True, cwd=HERE, check=True).stdout
-        for (motion, hits, duration, sound, lead), (clips, events, found, first) in zip(cases, json.loads(out)):
+        for (motion, hits, duration, sound, lead), (clips, events, found) in zip(cases, json.loads(out)):
             self.assertEqual(events, impacts(sound))
             both = find(motion, hits, duration, lead > 1)
             self.assertEqual([c[2] for c in found], [c[2] for c in both])
-            self.assertEqual(None if first < 0 else first, first_rally(both))
             for got, want in zip(found, both):
                 self.assertAlmostEqual(got[0], want[0], places=9)
                 self.assertAlmostEqual(got[1], want[1], places=9)
@@ -134,6 +133,29 @@ class Web(unittest.TestCase):
         for start, rest in parts:
             self.assertEqual(whole[start:], rest, start)
 
+    def follow(self, page):
+        """The list follows the video into the next rally, and a tap on another rally stays there."""
+        chosen = lambda: page.evaluate("[...document.querySelectorAll('#list li')].findIndex(r => r.className === 'on')")
+        ends = [clip[1] for clip in page.evaluate("signals.rallies")]
+        starts = [clip[0] for clip in page.evaluate("signals.rallies")]
+        move = lambda t: page.evaluate("t => { const s = document.getElementById('seek'); s.value = t; s.oninput(); }", t)
+        page.locator("#list li button").nth(1).click()
+        self.assertEqual(chosen(), 1)
+        page.locator("#list li button").nth(0).click()
+        self.assertEqual(chosen(), 0)
+        for t, wanted in ((ends[0], 0), ((ends[0] + starts[1]) / 2, 0), (starts[1] + .5, 1), (starts[1] - .3, 1), (1, 0)):
+            move(t)
+            self.assertEqual(chosen(), wanted, t)
+        move(starts[1] - .6)
+        page.click("#play")
+        for _ in range(60):  # wait_for_function needs eval, which the page forbids.
+            if float(page.input_value("#seek")) > starts[1] + .6:
+                break
+            page.wait_for_timeout(100)
+        self.assertGreater(float(page.input_value("#seek")), starts[1] + .6)
+        page.click("#play")
+        self.assertEqual(chosen(), 1)
+
     def share(self, page):
         """Corrections are offered after a change only and hold no name. The result is still there after a reload."""
         self.assertFalse(page.is_visible("#share"))
@@ -150,6 +172,49 @@ class Web(unittest.TestCase):
         self.assertEqual(len(data["final"]), len(data["detected"]))
         self.assertNotEqual(data["final"][0]["selected"], data["detected"][0][2])
         self.assertFalse(page.is_visible("#share"))
+
+    def manual(self, page):
+        """Rallies marked by hand: no search, nothing to share, and the list survives a look at the court."""
+        rows = lambda: page.locator("#list li button span:last-child").all_inner_texts()
+        move = lambda t: page.evaluate("t => { const s = document.getElementById('seek'); s.value = t; s.oninput(); }", t)
+        tap = lambda action: page.click(f"[data-edit={action}]")
+        asked = []
+        answer = lambda d: (asked.append(d.message), d.accept())
+        page.on("dialog", answer)
+        page.click("#again")
+        page.click("#manual")  # Asks before it drops the result of the search.
+        self.assertEqual((rows(), len(asked)), ([], 1))
+        for action, t in (("start", 1), ("end", 3), ("start", 9)):
+            move(t)
+            tap(action)
+        self.assertEqual(rows(), ["0:01.0 to 0:03.0", "0:09.0, end not set"])
+        page.click("#save")
+        page.wait_for_selector("#single:not([hidden])", timeout=30000)
+        self.assertIn("without an end: 1", asked[1])
+        move(11)
+        tap("end")
+        move(8.5)
+        tap("start")
+        self.assertEqual(rows(), ["0:01.0 to 0:03.0", "0:08.5 to 0:11.0"])
+        page.click("#again")
+        page.click("#manual")
+        self.assertEqual(len(rows()), 2)
+        page.click("#save")
+        page.wait_for_selector("#single:not([hidden])", timeout=30000)
+        self.assertEqual(len(page.locator("#files a").all()), 2)
+        self.assertFalse(page.is_visible("#share"))
+        page.click("#again")
+        page.click("#find")
+        page.wait_for_selector("#result:not([hidden])", timeout=60000)
+        self.assertEqual((len(asked), "by hand: 2" in asked[2]), (3, True))
+        page.remove_listener("dialog", answer)
+        # From the rally before into the pause: the serve is that of the next one.
+        end, start = page.evaluate("[signals.rallies[0][1], signals.rallies[1][0]]")
+        move(end - 1)
+        move((end + start) / 2)
+        tap("start")
+        self.assertFalse(page.is_visible("#message"))
+        self.assertEqual(page.evaluate("[...document.querySelectorAll('#list li')].findIndex(r => r.className === 'on')"), 1)
 
     def drive(self, page, video, court, tmp):
         page.evaluate("localStorage.removeItem('last')")
@@ -198,6 +263,9 @@ class Web(unittest.TestCase):
             self.assertEqual(pictures[:len(wanted) - 1], wanted[:-1])
             self.assertLess(len(pictures) - len(wanted), 6)
             self.assertEqual(probe(clip, threading.Event())["audio"], probe(video, threading.Event())["audio"])
+        if not VIDEOS:
+            self.follow(page)
+            self.assertTrue(page.is_visible("#single"))
         # Looking at a rally keeps the finished clips, an edit discards them.
         page.locator("#list li button").first.click()
         self.assertEqual(len(page.locator("#files a").all()), len(sure))
@@ -210,6 +278,7 @@ class Web(unittest.TestCase):
             page.set_input_files("#file", str(video))
             page.wait_for_selector("#result:not([hidden])", timeout=20000)
             self.assertIn("last time", page.inner_text("#message"))
+            self.manual(page)
             self.resume(page, video)
 
 
