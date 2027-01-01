@@ -56,8 +56,8 @@ const CHINESE = {
   'Change court or video': '更换场地或视频',
   'The app could not start. Update to iOS 16.4 or later.': '应用无法启动。请更新到 iOS 16.4 或更高版本。',
   'Opening the video': '正在打开视频',
-  'Drag the yellow points to the corners of your court on the floor. Then pull the white points up until the box holds the players up to their heads. Only movement inside the box counts, and sound is ignored because it may come from another court.':
-    '把黄点拖到你的场地在地面上的四个角，然后向上拖动白点，直到方框包住球员的头部。只统计方框内的运动，并忽略声音，因为声音可能来自其他场地。',
+  'Drag the yellow points to the corners of your court on the floor. Then pull the white points up until the box holds the players up to their heads. Racket sounds help only when they match movement inside the box.':
+    '把黄点拖到你的场地在地面上的四个角，然后向上拖动白点，直到方框包住球员的头部。只有与方框内的运动相符时，击球声才会辅助识别。',
   'Use this when only one court is played on. Movement and racket hits are both used.': '只有一个场地在打球时使用。会同时分析运动和击球声。',
   'Court corner {0}. Move with the arrow keys.': '场地的第 {0} 个角。用方向键移动。',
   'Height at corner {0}. Move with the arrow keys.': '第 {0} 个角的高度。用方向键移动。',
