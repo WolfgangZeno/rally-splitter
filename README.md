@@ -14,18 +14,19 @@ never uploaded.
 ## Use
 
 1. Choose a video. On Windows you can also drag it into the window.
-2. If other courts are visible, drag the four corners around yours. Include the far players up to
-   their heads. Only movement inside the outline then counts. Sound is ignored, because it may come
-   from another court.
+2. If other courts are visible, mark yours with a box: drag the yellow points to the corners of your court on the floor,
+   then pull the white points up until the box holds the players up to their heads. Only movement inside the box then
+   counts. Sound is ignored, because it may come from another court.
 3. Check the rallies: play them, choose which to export, and correct the start or end where needed.
-   On Windows you can play at 1.5 or 2 times the speed and go through the rallies with the keys Up and Down. In the list
+   On Windows you can play at 1.5 or 2 times the speed and go through the rallies with the keys W and S. The key F sets
+   the serve or the end, whichever is nearer, A and D move by 1 second, Q is undo, Backspace removes the rally, and 1 and 2 change the speed. In the list
    and on the timeline green is the current rally and blue is exported. You can also name the clips, add a rally that was missed, and undo changes.
 4. Export. Clips keep the original quality, resolution and frame rate, because the video is copied and
    not compressed again.
 
 **Manual mode:** if the automatic search does not work for your video, mark the rallies yourself. On Windows turn on
 "Manual mode" and choose the video, on the iPhone tap "Mark rallies by hand". Play the video, press "Set serve" when a
-rally starts and "Set end" when it is over (on Windows also the keys S and E). The video keeps running, and your marks
+rally starts and "Set end" when it is over (on Windows press F for both). The video keeps running, and your marks
 are kept if you stop in between.
 
 **Updates (Windows):** the app looks for a new version on GitHub when it starts and installs it when you

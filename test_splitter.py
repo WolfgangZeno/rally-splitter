@@ -10,7 +10,7 @@ import language
 from detector import detect, find, impacts, refine
 from rallies import Rallies, clean_name, clip_names, time_text
 from review import score_total
-from pipeline import analyze, binary, court_mask, export, probe, split, Cancelled
+from pipeline import analyze, binary, court_mask, court_volume, export, probe, split, Cancelled
 
 language.use("en")
 
@@ -200,6 +200,26 @@ class Tests(unittest.TestCase):
         self.assertEqual((again.rows, again.names()), (r.rows, ["A_001", "A_002", "A_003"]))
         self.assertFalse(Rallies([[10, 15]], 100).can("start", 40))  # Only in manual mode.
 
+    def test_one_key(self):
+        """One key sets the serve and the end."""
+        r = Rallies([], 100, "A", manual=True)
+
+        def press(r, t):
+            r.follow(t)
+            r.index, action = r.one_key(t)
+            return r.edit(action, t) and action
+        self.assertEqual([press(r, t) for t in (10, 22, 23, 40, 50)], ["start", "end", "start", "end", "start"])
+        self.assertEqual([(row["start"], row["end"]) for row in r.rows], [(10, 22), (23, 40), (50, 55)])
+        self.assertEqual((press(r, 52), press(r, 21), press(r, 11)), ("end", "end", "start"))
+        self.assertEqual([(row["start"], row["end"]) for row in r.rows], [(11, 21), (23, 40), (50, 52)])
+        r = Rallies([[10, 20], [40, 60]], 100)
+        self.assertEqual([press(r, t) for t in (22, 38, 57, 65, 5)], ["end", "start", "end", "end", "start"])
+        self.assertEqual([(row["start"], row["end"]) for row in r.rows], [(5, 22), (38, 65)])
+        self.assertIsNone(Rallies([], 100).one_key(5))
+        r = Rallies([[10, 40], [60, 80]], 100)  # The two halves of a split touch.
+        r.edit("split", 25)
+        self.assertEqual((r.one_key(28), press(r, 28), r.index), ((1, "start"), "start", 1))
+
     def test_lost_answer(self):
         """A report whose answer got lost can still be deleted, and sending it again is no error."""
         import settings, tkinter as tk
@@ -246,6 +266,18 @@ class Tests(unittest.TestCase):
                 folder, count = caught.exception.saved
                 self.assertEqual((count, folder.exists()), (saved, bool(saved)))
             self.assertEqual([p.name for p in folder.iterdir()], ["Rally_001.mp4"])
+
+    def test_point(self):
+        """The clip ends soon after the last shot, not after fetching the shuttle."""
+        play, fetch = [9, 11, 8, 10, 12, 9, 7, 10, 11, 9], [5, 6, 5, 6, 6]
+        motion = ([.4] * 20 + play * 4 + fetch * 5) * 8
+        clips = [c for c in find(motion, [], len(motion) / 5, True) if c[2]]
+        for k in range(1, 7):
+            end = 17 * k + 12
+            self.assertTrue(any(end <= b <= end + 3 for a, b, _ in clips), (end, clips))
+        # A video that stops in the middle of a rally keeps it to the last picture.
+        half = motion[:17 * 5 * 5 + 20 + 30]
+        self.assertEqual(find(half, [], len(half) / 5, True)[-1][1], len(half) / 5)
 
     def test_opening(self):
         """Walking onto the court is not selected, the first rally after it is."""
@@ -408,6 +440,16 @@ class Tests(unittest.TestCase):
         self.assertAlmostEqual(court_mask([(.5, 0), (1, 1), (0, 1)])[2], .5, places=2)
         with self.assertRaises(ValueError):
             court_mask([(.5, .5)] * 4)
+
+    def test_court_volume(self):
+        """The box reaches above the floor at both ends and ends with the picture."""
+        floor = [(.4, .6), (.6, .6), (.9, .9), (.1, .9)]
+        self.assertEqual(sorted(court_volume(floor, (0, 0), 2)), sorted(floor))
+        box = {(round(x, 3), round(y, 3)) for x, y in court_volume(floor, (.5, .25), 2)}
+        self.assertEqual(box, {(.4, .4), (.6, .4), (.9, .5), (.9, .9), (.1, .9), (.1, .5)})
+        high = court_volume(floor, (4, 4), 2)
+        self.assertEqual({y for x, y in high if y < .5}, {0})
+        self.assertAlmostEqual(court_mask(high)[2], 1, places=2)
 
     def test_frame_rate(self):
         """Both export modes keep every frame of 60 fps and of mixed 30/60 fps footage."""

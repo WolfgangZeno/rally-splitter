@@ -87,12 +87,12 @@ CHINESE = {
     "Too many existing output folders.": "已有的输出文件夹太多。",
     # Court window
     "Which court?": "哪个场地？",
-    "Drag the four corners around your court": "拖动四个角，框住你的场地",
-    "Include the players at the far end up to their heads, and leave other courts outside. "
-    "Only movement inside the outline counts.":
-        "要包括远端球员的头部，不要包括其他场地。只统计框内的运动。",
+    "Drag the yellow points to the corners of your court on the floor": "把黄点拖到你的场地在地面上的四个角",
+    "Then pull the white points up until the box holds the players up to their heads. "
+    "Only movement inside the box counts.":
+        "然后向上拖动白点，直到方框包住球员的头部。只统计方框内的运动。",
     "Loading picture...": "正在加载画面…",
-    "Picture unavailable here. Move the slider.": "这里没有画面，请移动滑块。",
+    "No picture of this video is available.": "无法显示这个视频的画面。",
     "Only one court: use whole picture": "只有一个场地：使用整个画面",
     "Follow this court": "分析这个场地",
     # Review window
@@ -139,18 +139,25 @@ CHINESE = {
     "Add rally": "添加回合",
     "Merge next": "与下一个合并",
     "Remove": "删除",
-    "The rally starts at the current position (key S). Between two rallies this moves the start of the next one.": "回合从当前位置开始（S 键）。在两个回合之间时，会移动下一个回合的开始时间。",
-    "The rally ends at the current position (key E).": "回合在当前位置结束（E 键）。",
-    "A rally starts at the current position (key S). At a free place this adds a new rally. Up to 5 seconds before a rally it moves the start of that rally.": "回合从当前位置开始（S 键）。在空白位置会添加新的回合。在某个回合之前 5 秒以内，则移动该回合的开始时间。",
+    "The rally starts at the current position. Between two rallies this moves the start of the next one. "
+    "Key F sets the serve or the end, whichever is nearer.":
+        "回合从当前位置开始。在两个回合之间时，会移动下一个回合的开始时间。F 键设置发球或结束，以较近的为准。",
+    "The rally ends at the current position. Key F sets the serve or the end, whichever is nearer.":
+        "回合在当前位置结束。F 键设置发球或结束，以较近的为准。",
+    "The rally ends at the current position. Key F sets the serve and then the end.": "回合在当前位置结束。F 键先设置发球，再设置结束。",
+    "A rally starts at the current position. At a free place this adds a new rally. Up to 5 seconds before a rally it "
+    "moves the start of that rally. Key F sets the serve and then the end.":
+        "回合从当前位置开始。在空白位置会添加新的回合。在某个回合之前 5 秒以内，则移动该回合的开始时间。F 键先设置发球，再设置结束。",
     "Mark rallies": "标出回合",
     "Play the video. Press Set serve when a rally starts and Set end when it is over.": "播放视频。回合开始时点“设为发球”，结束时点“设为结束”。",
     "Rallies without an end: {0}. Their clips are at most {1} seconds long. Export anyway?": "有 {0} 个回合没有设置结束时间，它们的片段最长 {1} 秒。仍然导出吗？",
-    "Space play/pause   S serve   E end   Left/Right 1 s   Ctrl+Z undo": "空格 播放/暂停   S 发球   E 结束   左/右 1 秒   Ctrl+Z 撤销",
+    "Space play/pause   F serve, then end   W/S rally   A/D 1 s   Q undo   Backspace remove   1/2 = 1\u00d7/2\u00d7 speed":
+        "空格 播放/暂停   F 先发球后结束   W/S 切换回合   A/D 1 秒   Q 撤销   退格 删除   1/2 = 1\u00d7/2\u00d7 倍速",
     "Cut the rally in two at the current position.": "在当前位置把回合分成两个。",
     "Add a rally that was missed. Go to its start, between two rallies. It gets 5 seconds, then use Set end.":
         "添加漏掉的回合。先移到它的开始处（在两个回合之间），新回合长 5 秒，再用“设为结束”调整。",
     "Join this rally and the next one.": "把这个回合和下一个合并。",
-    "Take this rally off the list. Undo brings it back.": "从列表中删除这个回合，可用“撤销”恢复。",
+    "Take this rally off the list (key Backspace). Undo brings it back.": "从列表中删除这个回合（退格键），可用“撤销”恢复。",
     "Picture unavailable here. Move the position slightly.": "这里没有画面，请稍微移动位置。",
     "The player cannot show this video.": "播放器无法播放这个视频。",
     "Undo": "撤销",
@@ -160,8 +167,8 @@ CHINESE = {
     "Rename": "重命名",
     "{0} unsure part is not selected. Select it if it is a rally.": "{0} 个不确定的片段未选中。是回合的请勾选。",
     "{0} unsure parts are not selected. Select what is a rally.": "{0} 个不确定的片段未选中。是回合的请勾选。",
-    "Space play/pause   Left/Right 1 s   Up/Down rally   Ctrl+Z undo   F2 rename":
-        "空格 播放/暂停   左/右 1 秒   上/下 切换回合   Ctrl+Z 撤销   F2 重命名",
+    "Space play/pause   F serve/end   W/S rally   A/D 1 s   Q undo   Backspace remove   1/2 = 1\u00d7/2\u00d7 speed":
+        "空格 播放/暂停   F 发球/结束   W/S 切换回合   A/D 1 秒   Q 撤销   退格 删除   1/2 = 1\u00d7/2\u00d7 倍速",
     "Enter each game as 21-18 or 21-18, 19-21, 21-16.": "请按 21-18 或 21-18, 19-21, 21-16 的格式输入各局比分。",
     "Enter a completed score or leave it blank.": "请输入完整的比分，或者留空。",
     # Feedback

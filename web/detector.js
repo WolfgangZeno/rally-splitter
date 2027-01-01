@@ -150,12 +150,11 @@ function divide([a, b], found, level, scores) {
   return result;
 }
 
-// [start, end, sure] where movement looks like play rather than like walking or waiting.
-export function findPlay(motion, duration) {
+// How busy it is, compared with the minute around it: about 0 for standing still, 1 for play.
+function levels(motion) {
   const n = motion.length;
-  if (!n) return [];
   const smooth = motion.map((v, i) => median([motion[Math.max(0, i - 1)], v, motion[Math.min(n - 1, i + 1)]]));
-  const level = [], scores = [], short = [];
+  const level = [];
   for (let i = 0; i < n; i += FPS) {
     const nearby = sorted(smooth.slice(Math.max(0, i - 30 * FPS), i + 31 * FPS));
     const low = percentile(nearby, .15), high = percentile(nearby, .92);
@@ -163,6 +162,24 @@ export function findPlay(motion, duration) {
       level.push(Math.min(1.6, Math.max(-.5, (v - low) / Math.max(high - low, .3))));
     }
   }
+  return level;
+}
+
+// The end of a clip moved closer to the last shot, where the movement drops. Then follow fetching and walking.
+function point(level, start, end) {
+  const mean = part => part.reduce((sum, v) => sum + v, 0) / (2 * FPS);  // After the end of the video it counts as calm.
+  let best = -Infinity, found = end;
+  for (let i = Math.max(Math.trunc(start * FPS) + 2 * FPS, Math.trunc((end - 7) * FPS)); i <= Math.min(level.length, Math.trunc(end * FPS)); i++) {
+    const drop = mean(level.slice(i - 2 * FPS, i)) - mean(level.slice(i, i + 2 * FPS));
+    if (drop > best + 1e-9) { best = drop; found = i / FPS + 1.5; }
+  }
+  return Math.min(end, found);
+}
+
+// [start, end, sure] where movement looks like play rather than like walking or waiting.
+function findPlay(motion, duration, level) {
+  const n = motion.length, scores = [], short = [];
+  if (!n) return [];
   for (let i = 0; i < n; i++) {
     let score = BASE + FAVOUR, other = SHORT_BASE + SHORT_FAVOUR;
     for (const [first, last, how, weight, shortWeight] of CLUES) {
@@ -188,7 +205,7 @@ export function findPlay(motion, duration) {
 
 // [start, end, sure] of every rally.
 export function find(motion, hits, duration, court) {
-  const play = findPlay(motion, duration);
+  const level = levels(motion), play = findPlay(motion, duration, level);
   if (!court) {
     const clips = [];
     for (const [a, b] of detect(motion, hits, duration)) {
@@ -204,7 +221,7 @@ export function find(motion, hits, duration, court) {
     }
     return opening(clips);
   }
-  const result = [...play];
+  const result = play.map(([a, b, sure]) => [a, point(level, a, b), sure]);
   for (let [a, b] of detect(motion, [], duration, COURT_LEAD)) {
     for (const [x, y] of [...play, [b, b]]) {
       if (y > a) {
@@ -220,6 +237,46 @@ export function find(motion, hits, duration, court) {
 function opening(clips) {
   if (clips.filter(clip => clip[2]).length >= MATCH && clips[0][0] < .5 && clips[0][1] < OPENING) clips[0][2] = false;
   return clips;
+}
+
+// Outline of the space above a court, where the players are, as a polygon inside the picture.
+// corners: far left, far right, near right, near left on the floor. heights: at the far and at the near end, in
+// lengths of that end. aspect: width / height. The same as court_volume() in pipeline.py.
+export function courtVolume(corners, heights, aspect) {
+  const points = corners.map(p => [...p]);
+  heights.forEach((height, end) => {
+    const pair = corners.slice(2 * end, 2 * end + 2), [[x1, y1], [x2, y2]] = pair;
+    const up = height * Math.hypot((x2 - x1) * aspect, y2 - y1);
+    for (const [x, y] of pair) points.push([x, y - up]);
+  });
+  points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  for (let i = points.length - 1; i; i--) if (String(points[i]) === String(points[i - 1])) points.splice(i, 1);
+  let outline = [];
+  for (const way of [points, [...points].reverse()]) {  // Convex hull: the lower and the upper chain.
+    const chain = [];
+    for (const p of way) {
+      while (chain.length > 1) {
+        const a = chain.at(-2), b = chain.at(-1);
+        if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break;
+        chain.pop();
+      }
+      chain.push(p);
+    }
+    outline.push(...chain.slice(0, -1));
+  }
+  for (const [axis, edge, sign] of [[0, 0, 1], [0, 1, -1], [1, 0, 1], [1, 1, -1]]) {  // Cut off what is outside the picture.
+    const inside = p => sign * (p[axis] - edge) >= 0, cut = [];
+    outline.forEach((a, i) => {
+      const b = outline[(i + 1) % outline.length];
+      if (inside(a)) cut.push(a);
+      if (inside(a) !== inside(b)) {
+        const part = (edge - a[axis]) / (b[axis] - a[axis]);
+        cut.push([0, 1].map(k => k === axis ? edge : a[k] + part * (b[k] - a[k])));
+      }
+    });
+    outline = cut;
+  }
+  return outline.length ? outline : corners;  // All in one place: courtMask() says that it is too small.
 }
 
 // Mask of the marked court: bounding box as fractions, one byte per cell, covered share.

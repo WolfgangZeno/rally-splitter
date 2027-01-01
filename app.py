@@ -56,7 +56,7 @@ class App:
         self.scale = look.setup(root)
         self.events = queue.Queue()
         self.busy = self.closing = False
-        self.folder = self.corners = self.update = None
+        self.folder = self.box = self.update = None
         saved = load_settings()
         self.name = tk.StringVar(value=clean_name(str(saved.get("name", "Rally"))))
         self.games = tk.StringVar()
@@ -463,8 +463,7 @@ class App:
                 self.working(False)
                 try:
                     if not self.stop.is_set():
-                        court = choose_court(self.root, *value, self.corners)
-                        self.corners = court or self.corners
+                        court, self.box = choose_court(self.root, *value, self.box)
                         self.status.config(text=tr("Watching the court"))
                 except Exception as exc:
                     messagebox.showerror("Rally Splitter", str(exc))

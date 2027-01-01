@@ -171,6 +171,38 @@ def court_mask(court):
     return (left, top, width, height), bytes(mask), share
 
 
+def court_volume(corners, heights, aspect):
+    """Outline of the space above a court, where the players are, as a polygon inside the picture.
+
+    corners: far left, far right, near right and near left corner on the floor, as fractions of the picture.
+    heights: how high the space is at the far and at the near end, in lengths of that end. aspect: width / height."""
+    points = list(corners)
+    for end, height in enumerate(heights):
+        (x1, y1), (x2, y2) = pair = corners[2*end:2*end + 2]
+        up = height * math.hypot((x2 - x1) * aspect, y2 - y1)
+        points += [(x, y - up) for x, y in pair]
+    points = sorted(set((float(x), float(y)) for x, y in points))
+    outline = []
+    for way in (points, points[::-1]):  # Convex hull: the lower and the upper chain.
+        chain = []
+        for p in way:
+            while len(chain) > 1 and ((chain[-1][0] - chain[-2][0]) * (p[1] - chain[-2][1]) -
+                                      (chain[-1][1] - chain[-2][1]) * (p[0] - chain[-2][0])) <= 0:
+                chain.pop()
+            chain.append(p)
+        outline += chain[:-1]
+    for axis, edge, sign in ((0, 0, 1), (0, 1, -1), (1, 0, 1), (1, 1, -1)):  # Cut off what is outside the picture.
+        inside, cut = lambda p: sign * (p[axis] - edge) >= 0, []
+        for a, b in zip(outline, outline[1:] + outline[:1]):
+            if inside(a):
+                cut.append(a)
+            if inside(a) != inside(b):
+                part = (edge - a[axis]) / (b[axis] - a[axis])
+                cut.append(tuple(edge if k == axis else a[k] + part * (b[k] - a[k]) for k in (0, 1)))
+        outline = cut
+    return outline or list(corners)  # All in one place: court_mask() says that it is too small.
+
+
 class Pace:
     """Reports the part that is done and the time left, at most four times per second."""
 

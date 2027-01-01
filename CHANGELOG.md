@@ -1,5 +1,23 @@
 # Version history
 
+## 1.4.1 (2027-01-01)
+
+Windows
+- New keys in the review, close together for one hand: F sets the serve and the end (in manual mode first the serve, then
+  the end; otherwise whichever is nearer), W and S go to the previous and next rally, A and D move
+  by 1 second, Q is undo, Backspace removes the current rally, 1 and 2 set the speed. The key E is gone.
+  The arrow keys and Ctrl+Z still work.
+- Moving by 1 second does not pause a video that is playing.
+
+Windows and iPhone
+- A click on a rally, in the list or on the timeline, always goes to its serve. Before, a click on the timeline went to
+  the place under the mouse, and a click on the selected rally did nothing. On Windows you can still drag to any place.
+- With a marked court the clips end earlier after the point: about 2 instead of 3 seconds in the test recordings, without
+  cutting off more rallies.
+- Your court is now marked as a box instead of a flat outline: four yellow points for the corners on the floor and white
+  points for the height at the far and the near end, so that it holds the players up to their heads.
+- The position slider is gone where you mark your court. The court is the same in the whole video.
+
 ## 1.4.0 (2027-01-01)
 
 Windows and iPhone

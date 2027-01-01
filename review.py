@@ -62,6 +62,7 @@ def review(root, path, clips, info, expected, base="Rally", store=None):
     result = []
     allowed = {}  # State of the buttons that depend on the position.
     hovered = [None]  # The rally under the mouse.
+    pressed = [0]  # Where the mouse button went down on the timeline.
     listed = []  # What the list shows now.
     naming_field = []  # Ends the rename that is open, if any.
     pad = int(8 * scale)
@@ -202,14 +203,17 @@ def review(root, path, clips, info, expected, base="Rally", store=None):
             box()
 
     def scrub(event, press=False):
-        t = min(max(event.x / max(1, line.winfo_width()), 0), 1) * duration
         if press:
             finish_rename()
+            pressed[0] = event.x
             hit = near(event.x)
-            if hit is not None:  # The framed rally, also if the mouse is a few pixels beside it.
-                t = max(list_.rows[hit]["start"], min(t, list_.rows[hit]["end"] - .05))
+            if hit is not None:  # A click on a rally goes to its serve, a drag to any place.
+                go_to(hit)
+                return
+        elif abs(event.x - pressed[0]) < 4 * scale:
+            return  # The hand is never quite still during a click.
         player.limit = duration
-        player.show(t)
+        player.show(min(max(event.x / max(1, line.winfo_width()), 0), 1) * duration)
 
     line.bind("<Configure>", draw_line)
     line.bind("<Button-1>", lambda e: scrub(e, True))
@@ -293,13 +297,17 @@ def review(root, path, clips, info, expected, base="Rally", store=None):
             player.play(list_.current["start"], duration if list_.open(list_.current) else list_.current["end"])
 
     def turn(by):
-        """To the next or previous rally. A video that plays goes on playing there."""
+        """To the next or previous rally."""
         finish_rename()
         if 0 <= list_.index + by < len(list_.rows):
-            playing = player.playing
-            list_.index += by
-            refresh()
-            play_rally() if playing else jump()
+            go_to(list_.index + by)
+
+    def go_to(i):
+        """To the serve of a rally. A video that plays goes on playing there."""
+        playing = player.playing
+        list_.index = i
+        refresh()
+        play_rally() if playing else jump()
 
     def keep_current():
         finish_rename()
@@ -313,7 +321,16 @@ def review(root, path, clips, info, expected, base="Rally", store=None):
         save_settings(speed=speed.get())
 
     def step(amount):
-        player.show(player.position + amount)
+        """A video that plays goes on playing there."""
+        t = min(max(0, player.position + amount), max(0, duration - .1))
+        if player.playing:
+            player.play(t, player.limit if t < player.limit - .1 else duration)
+        else:
+            player.show(t)
+
+    def faster(value):
+        speed.set(value)
+        set_speed()
 
     def edit(action):
         finish_rename()
@@ -350,12 +367,16 @@ def review(root, path, clips, info, expected, base="Rally", store=None):
     def chosen(_):
         picked = tree.selection()
         if picked and int(picked[0]) != list_.index and int(picked[0]) < len(list_.rows):
-            list_.index = int(picked[0])
-            refresh()
-            jump()
+            go_to(int(picked[0]))
 
     def clicked(event):
+        """Also a click on the current rally goes back to its serve."""
         finish_rename()
+        if tree.identify_region(event.x, event.y) != "cell":  # For example the headings.
+            return None
+        go_to(int(tree.identify_row(event.y)))
+        tree.focus_set()
+        return "break"  # The list may have scrolled, so Tk must not look again for the row under the mouse.
 
     def doubled(event):
         item, column = tree.identify_row(event.y), tree.identify_column(event.x)
@@ -437,15 +458,17 @@ def review(root, path, clips, info, expected, base="Rally", store=None):
     set_speed()
     look.tip(button(edits, "Select", keep_current, "keep"), tr("Choose whether the current rally is exported."))
     for text, action, help_ in (
-            ("Set serve", "start", "A rally starts at the current position (key S). At a free place this adds a new rally. Up to "
-             "5 seconds before a rally it moves the start of that rally." if manual else
-             "The rally starts at the current position (key S). Between two rallies this moves the start of the next one."),
-            ("Set end", "end", "The rally ends at the current position (key E)."),
+            ("Set serve", "start", "A rally starts at the current position. At a free place this adds a new rally. Up to 5 seconds "
+             "before a rally it moves the start of that rally. Key F sets the serve and then the end." if manual else
+             "The rally starts at the current position. Between two rallies this moves the start of the next one. "
+             "Key F sets the serve or the end, whichever is nearer."),
+            ("Set end", "end", "The rally ends at the current position. Key F sets the serve and then the end." if manual else
+             "The rally ends at the current position. Key F sets the serve or the end, whichever is nearer."),
             ("Split", "split", "Cut the rally in two at the current position."),
             ("Add rally", "add", "Add a rally that was missed. Go to its start, between two rallies. "
                                  "It gets 5 seconds, then use Set end."),
             ("Merge next", "merge", "Join this rally and the next one."),
-            ("Remove", "remove", "Take this rally off the list. Undo brings it back.")):
+            ("Remove", "remove", "Take this rally off the list (key Backspace). Undo brings it back.")):
         look.tip(button(edits, text, lambda a=action: edit(a), action), tr(help_))
     button(edits, "Undo", lambda: travel(list_.undo), "undo")
     button(edits, "Redo", lambda: travel(list_.redo), "redo")
@@ -461,12 +484,19 @@ def review(root, path, clips, info, expected, base="Rally", store=None):
         say(tr("{0} unsure part is not selected. Select it if it is a rally." if doubts == 1 else
                "{0} unsure parts are not selected. Select what is a rally.", doubts))
     ttk.Label(foot, style="Muted.TLabel", text=tr(
-        "Space play/pause   S serve   E end   Left/Right 1 s   Ctrl+Z undo" if manual else
-        "Space play/pause   Left/Right 1 s   Up/Down rally   Ctrl+Z undo   F2 rename")).pack(side="right", padx=pad * 2)
+        "Space play/pause   F serve, then end   W/S rally   A/D 1 s   Q undo   Backspace remove   1/2 = 1\u00d7/2\u00d7 speed" if manual else
+        "Space play/pause   F serve/end   W/S rally   A/D 1 s   Q undo   Backspace remove   1/2 = 1\u00d7/2\u00d7 speed")).pack(side="right", padx=pad * 2)
 
-    def press(action):
-        if list_.can(action, player.position):
+    def serve_or_end():
+        finish_rename()
+        found = list_.one_key(player.position)
+        if found:
+            list_.index, action = found
             edit(action)
+        elif manual:
+            edit("start")
+        elif list_.rows:
+            say(tr("Not possible at this position. Rallies stay in order and cannot overlap."))
 
     def focus(event):
         """Keys work again after a click beside a text field, also with a Chinese keyboard switched on."""
@@ -481,22 +511,33 @@ def review(root, path, clips, info, expected, base="Rally", store=None):
     win.bind("<Button-1>", focus)
     win.bind("<FocusIn>", focus)
 
-    def shortcut(action):
+    held = set()  # Keys that are down.
+    win.bind("<KeyRelease>", lambda e: held.discard(e.keycode))
+    win.bind("<FocusOut>", lambda e: held.clear())
+
+    def shortcut(action, once=False):
+        """once: Windows repeats a key that is held down, which must not set an end or remove the next rally."""
         def handler(event):
             if isinstance(event.widget, (tk.Entry, ttk.Entry)):
                 return None
+            if once and event.keycode in held:
+                return "break"
+            held.add(event.keycode)
             action()
             return "break"
         return handler
 
     for target in (win, tree):
         for key, action in (("<space>", player.toggle), ("<Left>", lambda: step(-1)), ("<Right>", lambda: step(1)),
-                            ("s", lambda: press("start")), ("e", lambda: press("end")),
-                            ("S", lambda: press("start")), ("E", lambda: press("end")),
+                            *((letter, action) for letters, action in (
+                                ("fF", serve_or_end), ("wW", lambda: turn(-1)), ("sS", lambda: turn(1)), ("aA", lambda: step(-1)), ("dD", lambda: step(1)),
+                                ("qQ", lambda: travel(list_.undo))) for letter in letters),
+                            ("<BackSpace>", lambda: edit("remove") if list_.current else None),
+                            ("<Key-1>", lambda: faster("1")), ("<Key-2>", lambda: faster("2")),
                             ("<Up>", lambda: turn(-1)), ("<Down>", lambda: turn(1)),
                             ("<Control-z>", lambda: travel(list_.undo)), ("<Control-y>", lambda: travel(list_.redo)),
                             ("<F2>", rename)):
-            target.bind(key, shortcut(action))
+            target.bind(key, shortcut(action, once=key in ("f", "F", "<BackSpace>", "<space>")))
     tree.bind("<<TreeviewSelect>>", chosen)
     tree.bind("<Button-1>", clicked)
     tree.bind("<Double-1>", doubled)

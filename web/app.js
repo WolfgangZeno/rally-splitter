@@ -1,13 +1,15 @@
-import { find, impacts } from './detector.js';
+import { courtVolume, find, impacts } from './detector.js';
 import { language, switchLanguage, tr, translatePage } from './language.js';
 
 const $ = id => document.getElementById(id);
 translatePage();
 const video = $('video'), seek = $('seek');
-const START = [[.25, .3], [.75, .3], [.92, .95], [.08, .95]];
-const VERSION = 'rally-8';  // As in sw.js.
+// The court on the floor: far left, far right, near right, near left. The height of a player with the arm up
+// is 1.9 m, in widths of a court of 6.1 m.
+const START = [[.3, .55], [.7, .55], [.92, .95], [.08, .95]], TALL = .31;
+const VERSION = 'rally-9';  // As in sw.js.
 let report = null, untouched = '';  // What the detector found (null: marked by hand), and the list before any correction.
-let corners = START.map(p => [...p]), info = null, source = '', name = '';
+let corners = START.map(p => [...p]), heights = [TALL, TALL], info = null, source = '', name = '';
 let rallies = [], chosen = 0, history = [], made = null, ready = [], playUntil = null, lock = null, busy = false;
 
 // ---- Background worker ----
@@ -105,28 +107,54 @@ $('file').onchange = async event => {
 
 function toCourt() {
   show('pick', 'work', 'court');
+  $('player').hidden = true;  // The court is the same in the whole video.
   drawCourt();
 }
 
 // ---- Mark the court on the picture ----
 const byCourt = () => $('area-court').checked;
+const aspect = () => video.videoWidth / video.videoHeight || 16 / 9;
+const volume = () => courtVolume(corners, heights, aspect());
+// Length of the far (0) or near (1) end, in heights of the picture.
+const endLength = end => Math.max(.01, Math.hypot((corners[2 * end][0] - corners[2 * end + 1][0]) * aspect(), corners[2 * end][1] - corners[2 * end + 1][1]));
+video.onloadedmetadata = () => drawCourt();
 function drawCourt() {
   const on = byCourt() && !$('court').hidden;
   $('overlay').style.display = $('corners').style.display = on ? '' : 'none';
-  const spots = corners.map(([x, y]) => [x * 100, y * 100]);
-  $('outline').setAttribute('points', spots.join(' '));
-  $('shade').setAttribute('d', `M0 0H100V100H0Z M${spots.join('L')}Z`);
-  [...$('corners').children].forEach((dot, i) => { dot.style.left = spots[i][0] + '%'; dot.style.top = spots[i][1] + '%'; });
+  const percent = points => points.map(([x, y]) => [x * 100, y * 100]);
+  const low = percent(corners), top = percent(corners.map(([x, y], i) => [x, y - heights[i >> 1] * endLength(i >> 1)]));
+  $('outline').setAttribute('points', low.join(' '));
+  $('space').setAttribute('d', `M${top.join('L')}Z` + low.map((p, i) => `M${p}L${top[i]}`).join(''));
+  $('shade').setAttribute('d', `M0 0H100V100H0Z M${percent(volume()).join('L')}Z`);
+  // First the upper points, so that the corners lie above them. They stay within reach.
+  [...$('corners').children].forEach((dot, i) => {
+    const [x, y] = [...top, ...low][i];
+    dot.style.left = x + '%';
+    dot.style.top = Math.max(3, y) + '%';
+  });
   $('area-help').textContent = tr(byCourt()
-    ? 'Drag the four corners around your court. Include the far players up to their heads. Only movement inside counts, and sound is ignored because it may come from another court.'
+    ? 'Drag the yellow points to the corners of your court on the floor. Then pull the white points up until the box holds the players up to their heads. Only movement inside the box counts, and sound is ignored because it may come from another court.'
     : 'Use this when only one court is played on. Movement and racket hits are both used.');
 }
-corners.forEach((_, i) => {
+[...corners, ...corners].forEach((_, n) => {
   const dot = document.createElement('button');
-  dot.className = 'corner';
-  dot.setAttribute('aria-label', tr('Court corner {0}. Move with the arrow keys.', i + 1));
-  const move = (x, y) => { corners[i] = [x, y].map(v => Math.min(1, Math.max(0, v))); drawCourt(); };
-  dot.onpointerdown = event => { dot.setPointerCapture(event.pointerId); event.preventDefault(); };
+  const up = n < 4, i = n % 4, place = () => [corners[i][0], up ? corners[i][1] - heights[i >> 1] * endLength(i >> 1) : corners[i][1]];
+  dot.className = up ? 'corner up' : 'corner';
+  dot.setAttribute('aria-label', tr(up ? 'Height at corner {0}. Move with the arrow keys.' : 'Court corner {0}. Move with the arrow keys.', i + 1));
+  const move = (x, y) => {
+    [x, y] = [x, y].map(v => Math.min(1, Math.max(0, v)));
+    if (up) heights[i >> 1] = Math.max(.06, corners[i][1] - y) / endLength(i >> 1);  // Both points of this end.
+    else corners[i] = [x, y];
+    drawCourt();
+  };
+  dot.onpointerdown = event => {  // The nearest point, because their touch areas may overlap.
+    const gap = other => {
+      const box = other.getBoundingClientRect();
+      return Math.hypot(event.clientX - box.left - box.width / 2, event.clientY - box.top - box.height / 2);
+    };
+    [...$('corners').children].reduce((a, b) => gap(b) < gap(a) ? b : a).setPointerCapture(event.pointerId);
+    event.preventDefault();
+  };
   dot.onpointermove = event => {
     if (!dot.hasPointerCapture(event.pointerId)) return;
     const box = $('overlay').getBoundingClientRect();
@@ -134,7 +162,7 @@ corners.forEach((_, i) => {
   };
   dot.onkeydown = event => {
     const step = { ArrowLeft: [-.01, 0], ArrowRight: [.01, 0], ArrowUp: [0, -.01], ArrowDown: [0, .01] }[event.key];
-    if (step) { event.preventDefault(); move(corners[i][0] + step[0], corners[i][1] + step[1]); }
+    if (step) { event.preventDefault(); move(place()[0] + step[0], place()[1] + step[1]); }
   };
   $('corners').append(dot);
 });
@@ -252,7 +280,7 @@ async function watch(court, share) {
 
 $('find').onclick = async () => {
   if (!report && rallies.length && !confirm(tr('This replaces the rallies you marked by hand: {0}. Continue?', rallies.length))) return;
-  const court = byCourt() ? corners.map(p => [...p]) : null;
+  const court = byCourt() ? volume() : null;
   try {
     await run('Watching the court', async () => {
       const share = court || !info.hasSound ? 1 : .9;
@@ -269,7 +297,7 @@ $('find').onclick = async () => {
     if (unsure) say(tr(unsure === 1 ? '{0} unsure part is not selected. Tick what is a rally.'
       : '{0} unsure parts are not selected. Tick what is a rally.', unsure));
     if (rallies.length) jump(rallies[chosen].a);
-    else say('No rallies found. Check the outline of your court, or add rallies by hand.');
+    else say('No rallies found. Check the box around your court, or add rallies by hand.');
   } catch (error) {
     toCourt();
     if (!error.stopped) say(error.message);
@@ -384,6 +412,7 @@ async function listen() {
 const plain = () => JSON.stringify(rallies.map(r => [r.a, r.b, !!r.keep]));
 function toResult() {
   show('work', 'result');
+  $('player').hidden = false;
   drawCourt();
   draw();
 }
@@ -449,7 +478,10 @@ $('timeline').onpointerdown = event => {
   const box = $('timeline').getBoundingClientRect(), t = (event.clientX - box.left) / box.width * info.duration;
   playUntil = null;
   video.pause();
-  jump(t);
+  const hit = rallies.findIndex(r => t >= r.a && t < r.b);
+  if (hit >= 0) chosen = hit;
+  jump(hit >= 0 ? rallies[hit].a : t);  // A tap on a rally goes to its serve.
+  draw();
 };
 document.querySelectorAll('[data-edit]').forEach(button => { button.onclick = () => edit(button.dataset.edit); });
 

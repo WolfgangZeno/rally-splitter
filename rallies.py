@@ -124,6 +124,24 @@ class Rallies:
             return after
         return i if (rows[i-1]["end"] if i else 0) <= t <= row["end"] - .1 else None
 
+    def one_key(self, t):
+        """(index, action) for the key that sets both the serve and the end, None if there is nothing to set.
+
+        Manual mode: first the serve, then the end of that rally. Otherwise what is nearer to time t."""
+        row, rows = self.current, self.rows
+        if self.manual:
+            if row and self.open(row) and self.can("end", t):
+                return self.index, "end"
+            if self.served(t) is not None and not any(r["start"] < t < r["end"] for r in rows):
+                return self.index, "start"  # Also a new rally.
+        edges = []  # Only what is possible: two rallies may touch, and then both edges are equally near.
+        for i, r in enumerate(rows):
+            if (rows[i-1]["end"] if i else 0) <= t <= r["end"] - .1:
+                edges.append((abs(t - r["start"]), i, "start"))
+            if r["start"] + .1 <= t <= (rows[i+1]["start"] if i+1 < len(rows) else self.duration):
+                edges.append((abs(t - r["end"]), i, "end"))
+        return min(edges)[1:] if edges else None
+
     def open(self, row):
         """Manual mode: the end of this rally was not set yet."""
         return self.manual and not row["b_set"]

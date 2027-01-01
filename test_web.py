@@ -14,7 +14,8 @@ import threading
 import unittest
 
 from detector import detect, find, impacts, LEAD, COURT_LEAD
-from pipeline import analyze, binary, probe
+from pipeline import analyze, binary, probe, court_volume
+from court import START, TALL
 
 HERE = Path(__file__).parent
 VIDEOS = []
@@ -48,6 +49,22 @@ class Web(unittest.TestCase):
     def test_version(self):
         version = re.search("'rally-\\d+'", (HERE / "web/sw.js").read_text("utf8"))[0]
         self.assertIn(f"VERSION = {version}", (HERE / "web/app.js").read_text("utf8"))
+
+    def test_same_box(self):
+        rng = random.Random(5)
+        number = lambda: round(rng.uniform(0, 1), 3)
+        cases = [[[[number(), number()] for _ in range(4)], [number(), number()], rng.choice([16 / 9, 9 / 16])] for _ in range(300)]
+        cases.append([[[.3, .5], [.3, .5], [.3, .5], [.3, .5]], [.3, .3], 1.5])
+        script = ("import {courtVolume} from './web/detector.js';let s='';for await(const c of process.stdin)s+=c;"
+                  "console.log(JSON.stringify(JSON.parse(s).map(c=>courtVolume(...c))))")
+        out = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(cases),
+                             capture_output=True, text=True, cwd=HERE, check=True).stdout
+        for case, got in zip(cases, json.loads(out)):
+            want = court_volume(*case)
+            self.assertEqual(len(got), len(want), case)
+            for a, b in zip(got, want):
+                self.assertLess(abs(a[0] - b[0]) + abs(a[1] - b[1]), 1e-9)
+                self.assertTrue(all(0 <= v <= 1 for v in b))
 
     def test_same_detector(self):
         rng, cases = random.Random(3), []
@@ -222,7 +239,7 @@ class Web(unittest.TestCase):
         page.set_input_files("#file", str(video))
         page.wait_for_selector("#court:not([hidden]), #message:not([hidden])", timeout=20000)
         self.assertTrue(page.is_visible("#court"), page.inner_text("#message"))
-        corners = [(.25, .3), (.75, .3), (.92, .95), (.08, .95)]
+        corners = court_volume(START, (TALL, TALL), 640 / 360)
         page.click("text=Only my court" if court else "text=Whole picture")
         page.click("#find")
         page.wait_for_selector("#result:not([hidden]), #court:not([hidden])", timeout=60000)

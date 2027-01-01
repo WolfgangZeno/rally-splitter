@@ -177,18 +177,34 @@ def divide(clip, parts, level, scores):
     return result
 
 
-def rallies(motion, duration):
-    """[start, end, sure] where movement looks like play rather than like walking or waiting."""
+def levels(motion):
+    """How busy it is, compared with the minute around it: about 0 for standing still, 1 for play."""
     n = len(motion)
-    if not n:
-        return []
     smooth = [median((motion[max(0, i-1)], motion[i], motion[min(n-1, i+1)])) for i in range(n)]
     level = []
     for i in range(0, n, FPS):
         nearby = sorted(smooth[max(0, i-30*FPS):i+31*FPS])
         low, high = percentile(nearby, .15), percentile(nearby, .92)
         level += [min(1.6, max(-.5, (v - low) / max(high - low, .3))) for v in smooth[i:i+FPS]]
-    scores, short = [], []
+    return level
+
+
+def point(level, start, end):
+    """The end of a clip moved closer to the last shot, where the movement drops. Then follow fetching and walking."""
+    mean = lambda part: sum(part) / (2*FPS)  # After the end of the video it counts as calm.
+    best, found = float("-inf"), end
+    for i in range(max(int(start * FPS) + 2*FPS, int((end - 7) * FPS)), min(len(level), int(end * FPS)) + 1):
+        drop = mean(level[i-2*FPS:i]) - mean(level[i:i+2*FPS])
+        if drop > best + 1e-9:
+            best, found = drop, i / FPS + 1.5
+    return min(end, found)
+
+
+def rallies(motion, duration, level):
+    """[start, end, sure] where movement looks like play rather than like walking or waiting."""
+    n, scores, short = len(motion), [], []
+    if not n:
+        return []
     for i in range(n):
         score, other = BASE + FAVOUR, SHORT_BASE + SHORT_FAVOUR
         for first, last, how, weight, short_weight in CLUES:
@@ -212,8 +228,9 @@ def rallies(motion, duration):
 
 def find(motion, hits, duration, court):
     """[start, end, sure] of every rally. The review lists the others too, but does not select them."""
+    level = levels(motion)
     if not court:
-        clips, play = [], rallies(motion, duration)
+        clips, play = [], rallies(motion, duration, level)
         for a, b in detect(motion, hits, duration):
             parts = [[max(a, x), min(b, y), sure] for x, y, sure in play if min(b, y) - max(a, x) > 1]
             if b - a > LONGEST and parts:
@@ -229,8 +246,8 @@ def find(motion, hits, duration, court):
                         clips.append([x, b, True])
                     last = y
         return opening(clips)
-    clips = rallies(motion, duration)
-    result = [*clips]
+    clips = rallies(motion, duration, level)
+    result = [[a, point(level, a, b), sure] for a, b, sure in clips]
     for a, b in detect(motion, [], duration, COURT_LEAD):
         for x, y, _ in [*clips, (b, b, False)]:  # Its parts that no other clip covers.
             if y > a:
