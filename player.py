@@ -13,6 +13,7 @@ import time
 import tkinter as tk
 import winsound
 
+from language import tr
 from pipeline import binary
 from mpv_player import MpvPlayer
 
@@ -151,7 +152,7 @@ class Player:
                 self.picture = (*size, data)
                 self.paint()
             else:
-                self.failed("Picture unavailable here. Move the position slightly.")
+                self.failed(tr("Picture unavailable here. Move the position slightly."))
         self.view.after(10, self.poll)
 
     # ---- Playback ----

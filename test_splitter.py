@@ -1,13 +1,18 @@
+import ast
+import re
 import tempfile
 import unittest
 from pathlib import Path
 import subprocess
 from threading import Event
 
-from detector import detect, find, impacts, refine
+import language
+from detector import detect, find, first_rally, impacts, refine
 from rallies import Rallies, clean_name, clip_names, time_text
 from review import score_total
 from pipeline import analyze, binary, court_mask, export, probe, split, Cancelled
+
+language.use("en")
 
 
 class Tests(unittest.TestCase):
@@ -132,6 +137,62 @@ class Tests(unittest.TestCase):
         self.assertEqual(find([], [], 0, True), [])
         for a, b in zip(clips, clips[1:]):
             self.assertLessEqual(a[1], b[0])
+
+    def test_failed_serve(self):
+        """A failed serve is a clip of its own, and a short lull does not divide a rally."""
+        play, still = [9, 11, 8, 10, 12, 9, 7, 10, 11, 9], [.4] * 15
+        motion = []
+        for _ in range(8):  # Serve into the net, fetch the shuttle, serve again, play, walk.
+            motion += still + [9, 10, 8] * 3 + [4, 3, 4, 3, 4] * 2 + still + play * 4 + [4, 5, 4, 3, 5] * 6
+        period = (len(still) * 2 + 9 + 10 + 40 + 30) / 5
+        clips = [c for c in find(motion, [], len(motion) / 5, True) if c[2]]
+        for k in range(1, 8):
+            fault, rally = period * k + 3.5, period * k + 15
+            inside = lambda t: [i for i, c in enumerate(clips) if c[0] <= t <= c[1]]
+            self.assertTrue(inside(fault) and inside(rally), k)
+            self.assertNotEqual(inside(fault), inside(rally), k)
+        motion = (still + play * 3 + [3] * 7 + play * 3 + [4, 5, 4, 3, 5] * 8) * 6
+        # The last one ends with the video, where the movement after it is unknown.
+        self.assertEqual(sum(c[2] and c[0] < 120 for c in find(motion, [], len(motion) / 5, True)), 5)
+
+    def test_translations(self):
+        """Every visible text has a Chinese version with the same placeholders."""
+        holes = lambda text: sorted(re.findall(r"{\d}", text))
+        for english, chinese in language.CHINESE.items():
+            self.assertEqual(holes(english), holes(chinese), english)
+        for name in ("app", "court", "review", "rallies", "pipeline", "updates", "player", "mpv_player"):
+            tree = ast.parse((Path(__file__).parent / f"{name}.py").read_text("utf8"))
+            for call in ast.walk(tree):
+                if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "tr" and call.args:
+                    choice = [call.args[0]]
+                    while choice:
+                        node = choice.pop()
+                        if isinstance(node, ast.IfExp):
+                            choice += [node.body, node.orelse]
+                        elif isinstance(node, ast.Constant):
+                            self.assertIn(node.value, language.CHINESE, name)
+        try:
+            language.use("zh")
+            self.assertEqual((time_text(83), time_text(4, short=True)), ("1 分 23 秒", "4 秒"))
+        finally:
+            language.use("en")
+
+    def test_first_rally(self):
+        """The rally for the serve is listed, not selected, and no point."""
+        rows = Rallies([[0, 4, False], [5, 9, "first"], [10, 14, True]], 20, "A")
+        self.assertEqual((rows.index, rows.names()), (2, [None, None, "A_001"]))
+        self.assertEqual(sum(row["sure"] for row in rows.rows), 1)
+        self.assertEqual(Rallies([[1, 2]], 5).names(), ["Rally_001"])
+
+    def test_opening(self):
+        """Walking onto the court is not selected; the first rally after it decides the serve."""
+        game = ([.4] * 15 + [9, 11, 8, 10, 12, 9, 7, 10, 11, 9] * 4 + [4, 5, 4, 3, 5] * 8) * 6
+        motion = [9, 12, 8, 11] * 5 + [.4] * 20 + game
+        clips = find(motion, [], len(motion) / 5, True)
+        self.assertEqual((clips[0][0], clips[0][2]), (0, False))
+        first = clips[first_rally(clips)]
+        self.assertTrue(first[0] < 13 < first[1], first)
+        self.assertIsNone(first_rally(clips[:4]))
 
     def test_unsure(self):
         rows = Rallies([[0, 4, False], [5, 9, True]], 20, "A")

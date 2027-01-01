@@ -1,6 +1,8 @@
-import { find, impacts } from './detector.js';
+import { find, firstRally, impacts } from './detector.js';
+import { language, switchLanguage, tr, translatePage } from './language.js';
 
 const $ = id => document.getElementById(id);
+translatePage();
 const video = $('video'), seek = $('seek');
 const START = [[.25, .3], [.75, .3], [.92, .95], [.08, .95]];
 let corners = START.map(p => [...p]), info = null, source = '', name = '';
@@ -18,7 +20,7 @@ worker.onmessage = ({ data }) => {
   else job.resolve(data.result);
 };
 worker.onerror = event => {
-  const text = event.message || 'The app could not start. Update to iOS 16.4 or later.';
+  const text = event.message || tr('The app could not start. Update to iOS 16.4 or later.');
   waiting.forEach(job => job.reject(new Error(text)));
   waiting.clear();
   say(text);
@@ -29,10 +31,10 @@ const ask = (job, args) => new Promise((resolve, reject) => {
 });
 
 // ---- Small helpers ----
-const say = text => { $('message').textContent = text ?? ''; $('message').hidden = !text; };
-const show = (...ids) => ['pick', 'support', 'work', 'court', 'busy', 'result'].forEach(id => { $(id).hidden = !ids.includes(id); });
+const say = text => { $('message').textContent = tr(text ?? ''); $('message').hidden = !text; };
+const show = (...ids) => ['language', 'pick', 'support', 'work', 'court', 'busy', 'result'].forEach(id => { $(id).hidden = !ids.includes(id); });
 const time = t => `${Math.floor(t / 60)}:${(Math.floor(t % 60 * 10) / 10).toFixed(1).padStart(4, '0')}`;
-const wait = s => s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`;
+const wait = s => s < 90 ? tr('{0} s', Math.max(1, Math.round(s))) : tr('{0} min', Math.round(s / 60));
 
 // Home Screen apps ignore the wake lock before iOS 18.4.
 const version = /iPhone OS (\d+)_(\d+)/.exec(navigator.userAgent);
@@ -54,7 +56,7 @@ $('file').onchange = async event => {
   if (!file) return;
   say();
   show('pick', 'busy');
-  $('busy-text').textContent = 'Opening the video';
+  $('busy-text').textContent = tr('Opening the video');
   $('cancel').hidden = true;
   $('bar').removeAttribute('value');
   try {
@@ -69,7 +71,7 @@ $('file').onchange = async event => {
     jump(info.duration * .3);
     toCourt();
   } catch (error) {
-    show('pick', 'support');
+    show('language', 'pick', 'support');
     say(error.message);
   }
 };
@@ -88,14 +90,14 @@ function drawCourt() {
   $('outline').setAttribute('points', spots.join(' '));
   $('shade').setAttribute('d', `M0 0H100V100H0Z M${spots.join('L')}Z`);
   [...$('corners').children].forEach((dot, i) => { dot.style.left = spots[i][0] + '%'; dot.style.top = spots[i][1] + '%'; });
-  $('area-help').textContent = byCourt()
+  $('area-help').textContent = tr(byCourt()
     ? 'Drag the four corners around your court. Include the far players up to their heads. Only movement inside counts, and sound is ignored because it may come from another court.'
-    : 'Use this when only one court is played on. Movement and racket hits are both used.';
+    : 'Use this when only one court is played on. Movement and racket hits are both used.');
 }
 corners.forEach((_, i) => {
   const dot = document.createElement('button');
   dot.className = 'corner';
-  dot.setAttribute('aria-label', `Court corner ${i + 1}. Move with the arrow keys.`);
+  dot.setAttribute('aria-label', tr('Court corner {0}. Move with the arrow keys.', i + 1));
   const move = (x, y) => { corners[i] = [x, y].map(v => Math.min(1, Math.max(0, v))); drawCourt(); };
   dot.onpointerdown = event => { dot.setPointerCapture(event.pointerId); event.preventDefault(); };
   dot.onpointermove = event => {
@@ -109,6 +111,12 @@ corners.forEach((_, i) => {
   };
   $('corners').append(dot);
 });
+document.querySelectorAll('[data-language]').forEach(flag => {
+  flag.setAttribute('aria-pressed', flag.dataset.language === language);
+  flag.onclick = () => switchLanguage(flag.dataset.language);
+});
+try { $('first').checked = localStorage.getItem('first') !== 'no'; } catch { /* Private windows may refuse. */ }
+$('first').onchange = () => { try { localStorage.setItem('first', $('first').checked ? 'yes' : 'no'); } catch { /* Not remembered. */ } };
 $('area-court').onchange = $('area-all').onchange = drawCourt;
 
 // ---- Player ----
@@ -120,9 +128,9 @@ function jump(t) {
 }
 seek.oninput = () => { playUntil = null; video.pause(); jump(+seek.value); drawHead(); };
 $('play').onclick = () => { playUntil = null; video.paused ? video.play().catch(() => {}) : video.pause(); };
-video.onplay = () => { $('play').textContent = 'Pause'; };
+video.onplay = () => { $('play').textContent = tr('Pause'); };
 video.onpause = () => {
-  $('play').textContent = 'Play';
+  $('play').textContent = tr('Play');
   if (!info || video.seeking) return;
   // Edits use the slider, so it must match the picture that is shown.
   seek.value = video.currentTime;
@@ -147,8 +155,8 @@ async function run(text, task) {
   show('busy');
   $('cancel').hidden = false;
   $('cancel').disabled = false;
-  $('busy-text').textContent = text;
-  $('busy-note').textContent = 'Keep this page open and the phone unlocked.';
+  $('busy-text').textContent = tr(text);
+  $('busy-note').textContent = tr('Keep this page open and the phone unlocked.');
   $('bar').value = 0;
   await awake(true);
   if (!lock || lockIgnored) $('busy-hint').hidden = false;
@@ -164,20 +172,24 @@ $('find').onclick = async () => {
       onProgress = ({ progress, speed }) => {
         $('bar').value = progress * share;
         if (progress > .02) $('busy-note').textContent =
-          `About ${wait(info.duration * (1 - progress) / speed)} left. Keep this page open and the phone unlocked.`;
+          tr('About {0} left. Keep this page open and the phone unlocked.', wait(info.duration * (1 - progress) / speed));
       };
       const motion = await ask('motion', { court });
       const hits = share < 1 ? await listen() : [];
       globalThis.signals = { motion, hits, rallies: find(motion, hits, info.duration, !!court) };  // For test_web.py.
-      rallies = globalThis.signals.rallies.map(([a, b, sure]) => ({ a, b, keep: sure }));
+      const first = $('first').checked ? firstRally(globalThis.signals.rallies) : -1;
+      rallies = globalThis.signals.rallies.map(([a, b, sure], i) => ({ a, b, keep: sure && i !== first, first: i === first }));
     });
     history = [];
     chosen = 0;
     made = null;
     toResult();
     chosen = Math.max(0, rallies.findIndex(r => r.keep));
-    const unsure = rallies.filter(r => !r.keep).length;
-    if (unsure) say(`${unsure} unsure ${unsure === 1 ? 'part is' : 'parts are'} not selected. Tick what is a rally.`);
+    const unsure = rallies.filter(r => !r.keep && !r.first).length, notes = [];
+    if (rallies.some(r => r.first)) notes.push(tr('The first rally is not selected, because it decides the serve.'));
+    if (unsure) notes.push(tr(unsure === 1 ? '{0} unsure part is not selected. Tick what is a rally.'
+      : '{0} unsure parts are not selected. Tick what is a rally.', unsure));
+    say(notes.join(' '));
     if (rallies.length) jump(rallies[chosen].a);
     else say('No rallies found. Check the outline of your court, or add rallies by hand.');
   } catch (error) {
@@ -220,7 +232,7 @@ function resample(sound, from, to, offset, length) {
 
 // Racket hits: level of the sound above 1700 Hz in 20 ms blocks at 8 kHz.
 async function listen() {
-  $('busy-text').textContent = 'Listening for racket hits';
+  $('busy-text').textContent = tr('Listening for racket hits');
   const RATE = 8000, PART = 30, levels = [];
   // Second-order Butterworth high-pass, the same filter as in FFmpeg.
   const w = 2 * Math.PI * 1700 / RATE, alpha = Math.sin(w) / (2 * .707), cos = Math.cos(w), a0 = 1 + alpha;
@@ -264,13 +276,13 @@ function changed() {
   draw();
 }
 function draw() {
-  $('count').textContent = `${rallies.length} ${rallies.length === 1 ? 'rally' : 'rallies'}`;
+  $('count').textContent = tr(rallies.length === 1 ? '{0} rally' : '{0} rallies', rallies.length);
   $('list').replaceChildren(...rallies.map((r, i) => {
     const row = document.createElement('li'), box = document.createElement('input'), button = document.createElement('button');
     row.className = i === chosen ? 'on' : '';
     Object.assign(box, { type: 'checkbox', checked: r.keep, id: `keep-${i}`, onchange: () => { r.keep = box.checked; changed(); } });
-    box.setAttribute('aria-label', `Save rally ${i + 1}`);
-    for (const text of [`Rally ${i + 1}`, `${time(r.a)} to ${time(r.b)}`]) {
+    box.setAttribute('aria-label', tr('Save rally {0}', i + 1));
+    for (const text of [tr(r.first ? 'Rally {0}, decides serve' : 'Rally {0}', i + 1), tr('{0} to {1}', time(r.a), time(r.b))]) {
       const span = document.createElement('span');
       span.textContent = text;
       button.append(span);
@@ -295,13 +307,13 @@ function drawSave() {
     ready = [];
     listFiles([]);
     $('save').disabled = !count;
-    $('save').textContent = `Create ${count} ${count === 1 ? 'clip' : 'clips'}`;
-    $('save-note').textContent = 'Clips keep the original quality and frame rate.';
+    $('save').textContent = tr(count === 1 ? 'Create {0} clip' : 'Create {0} clips', count);
+    $('save-note').textContent = tr('Clips keep the original quality and frame rate.');
   } else if (ready.length) offer();
   else {
     $('save').disabled = true;
-    $('save').textContent = 'Clips handed over';
-    $('save-note').textContent = 'Check Photos before you delete the original. Any change above lets you create the clips again.';
+    $('save').textContent = tr('Clips handed over');
+    $('save-note').textContent = tr('Check Photos before you delete the original. Any change above lets you create the clips again.');
   }
 }
 function drawHead() {
@@ -355,7 +367,7 @@ $('save').onclick = async () => {
     await run('Creating clips', async () => {
       await ask('clear');
       for (const [n, r] of jobs.entries()) {
-        $('busy-text').textContent = `Creating clip ${n + 1} of ${jobs.length}`;
+        $('busy-text').textContent = tr('Creating clip {0} of {1}', n + 1, jobs.length);
         const title = `${name}_Rally_${String(r.i + 1).padStart(3, '0')}.mp4`;
         const data = await ask('cut', { start: r.a, end: r.b, name: title });
         done.push(new File([data], title, { type: 'video/mp4' }));
@@ -364,8 +376,8 @@ $('save').onclick = async () => {
     });
   } catch (error) {
     finish();
-    const kept = `${done.length} of ${jobs.length} clips are finished and can be saved.`;
-    say([error.stopped ? 'Stopped.' : error.message, done.length ? kept : ''].join(' '));
+    const kept = tr('{0} of {1} clips are finished and can be saved.', done.length, jobs.length);
+    say([tr(error.stopped ? 'Stopped.' : error.message), done.length ? kept : ''].join(' '));
     return;
   }
   finish();
@@ -389,13 +401,13 @@ function offer() {
   if (!files) return;
   $('save').disabled = false;
   if (canShare(files)) {
-    $('save').textContent = `Save ${files.length} ${files.length === 1 ? 'clip' : 'clips'} to Photos`;
-    $('save-note').textContent = `In the next window tap Save ${files.length === 1 ? 'Video' : files.length + ' Videos'}.`
-      + (ready.length > 1 ? ` ${ready.length - 1} more ${ready.length === 2 ? 'group follows' : 'groups follow'}.` : '');
+    $('save').textContent = tr(files.length === 1 ? 'Save {0} clip to Photos' : 'Save {0} clips to Photos', files.length);
+    $('save-note').textContent = tr(files.length === 1 ? 'In the next window tap Save Video.' : 'In the next window tap Save {0} Videos.', files.length)
+      + (ready.length > 1 ? ' ' + tr(ready.length === 2 ? '{0} more group follows.' : '{0} more groups follow.', ready.length - 1) : '');
   } else {
     $('save').disabled = true;
-    $('save').textContent = 'Clips are ready';
-    $('save-note').textContent = 'This browser cannot open the share window. Download the clips below.';
+    $('save').textContent = tr('Clips are ready');
+    $('save-note').textContent = tr('This browser cannot open the share window. Download the clips below.');
     $('single').open = true;
   }
 }
@@ -416,7 +428,7 @@ async function shareNext() {
   } catch (error) {
     // Safari also reports files that are too large as "aborted".
     if (/reading/i.test(error.message)) say('This clip is too large to share. Use the single downloads below.');
-    else if (error.name !== 'AbortError') say(`Sharing failed: ${error.message}`);
+    else if (error.name !== 'AbortError') say(tr('Sharing failed: {0}', error.message));
   }
 }
 

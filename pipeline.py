@@ -11,6 +11,7 @@ import tempfile
 from threading import Event
 
 from detector import find, impacts, FPS
+from language import tr
 from rallies import clip_names
 
 MASK_W, MASK_H = 256, 144
@@ -34,7 +35,7 @@ def run(source, args, stop, consume=None, probe=False):
     command = [str(binary()), "-nostdin", "-hide_banner", "-nostats",
                "-loglevel", "info" if probe else "error", *args]
     if not shutil.which(command[0]):
-        raise RuntimeError("FFmpeg is missing. Run RallySplitter-Setup.exe again with an internet connection.")
+        raise RuntimeError(tr("FFmpeg is missing. Run RallySplitter-Setup.exe again with an internet connection."))
     with tempfile.TemporaryFile() as log:
         with sp.Popen(command, stdout=sp.PIPE, stderr=log,
                       creationflags=getattr(sp, "CREATE_NO_WINDOW", 0)) as proc:
@@ -51,7 +52,7 @@ def run(source, args, stop, consume=None, probe=False):
         log.seek(0)
         message = log.read().decode("utf8", "replace")
         if proc.returncode:
-            raise RuntimeError(message[-700:] or f"FFmpeg failed on {source.name}")
+            raise RuntimeError(message[-700:] or tr("FFmpeg failed on {0}", source.name))
         return message
 
 
@@ -61,7 +62,7 @@ def probe(source, stop):
                         "-f", "null", "-"], stop, probe=True)
     match = re.search(r"Duration: (\d+):(\d+):([\d.]+)", text)
     if not match:
-        raise ValueError("Cannot read the video duration.")
+        raise ValueError(tr("Cannot read the video duration."))
     h, m, s = map(float, match.groups())
     video = re.search(r"Stream #0:.*Video: (\w+).*?, (yuv\w+)", text)
     size = re.search(r"Stream #0:.*Video: .*?, (\d{2,5})x(\d{2,5})", text)
@@ -82,7 +83,7 @@ def court_mask(court):
     left, top = min(xs), min(ys)
     width, height = max(xs) - left, max(ys) - top
     if width < .03 or height < .03:
-        raise ValueError("The marked court is too small.")
+        raise ValueError(tr("The marked court is too small."))
     points = list(zip(xs, ys))
     mask = bytearray()
     for row in range(MASK_H):
@@ -95,7 +96,7 @@ def court_mask(court):
             mask.append(255 if sum(cut <= x for cut in cuts) % 2 else 0)
     share = mask.count(255) / len(mask)
     if share < .05:
-        raise ValueError("The marked court is too small.")
+        raise ValueError(tr("The marked court is too small."))
     return (left, top, width, height), bytes(mask), share
 
 
@@ -104,11 +105,11 @@ def analyze(source, stop, report, court=None):
 
     With a marked court only movement inside it counts. Sound is then ignored,
     because hits on the neighbouring courts cannot be told apart."""
-    report(0, "Reading video details")
+    report(0, tr("Reading video details"))
     info = probe(source, stop)
     duration = info["duration"]
     if duration < 1:
-        raise ValueError("Select a longer recording.")
+        raise ValueError(tr("Select a longer recording."))
     # The GPU decodes; only the 5 frames per second that are measured are copied
     # back, so values are identical to software decoding. Small H.264 is faster on the CPU.
     download = {"yuv420p": "nv12", "yuv420p10le": "p010le"}.get(info["pixels"])
@@ -134,7 +135,7 @@ def analyze(source, stop, report, court=None):
                     if line.startswith(b"lavfi.signalstats.YDIF="):
                         motion.append(float(line.split(b"=")[1]) / share)
                         if len(motion) % 10 == 0:
-                            report(min(58, 58 * len(motion) / FPS / duration), "Watching the court")
+                            report(min(58, 58 * len(motion) / FPS / duration), tr("Watching the court"))
 
             chain = (f"[0:V:0]fps={FPS}," + (f"hwdownload,format={download}," if hardware else "")
                      + crop + f"scale={MASK_W}:{MASK_H}:flags=fast_bilinear,format=yuv420p")
@@ -162,11 +163,11 @@ def analyze(source, stop, report, court=None):
             except RuntimeError:
                 motion = []  # No usable GPU decoder on this PC.
         if not motion:
-            report(0, "Watching the court")
+            report(0, tr("Watching the court"))
             motion, _ = measure(False)
         if not motion:
-            raise ValueError("No readable video frames.")
-        report(59, "Listening for racket hits")
+            raise ValueError(tr("No readable video frames."))
+        report(59, tr("Listening for racket hits"))
         levels = loudness(sound, stop) if sound.exists() else []
     return motion, impacts(levels), duration
 
@@ -226,9 +227,9 @@ def export(source, clips, stop, report, fast=True, names=None, target=None):
         except FileExistsError:
             continue
     else:
-        raise FileExistsError("Too many existing output folders.")
+        raise FileExistsError(tr("Too many existing output folders."))
     for i, (start, end) in enumerate(clips):
-        report(60 + 40*i/len(clips), f"Saving rally {i+1} of {len(clips)}")
+        report(60 + 40*i/len(clips), tr("Saving rally {0} of {1}", i + 1, len(clips)))
         target = folder / f"{names[i]}.mp4"
         temp = folder / f"{names[i]}.partial.mp4"
         try:
@@ -244,5 +245,5 @@ def export(source, clips, stop, report, fast=True, names=None, target=None):
             temp.rename(target)
         finally:
             temp.unlink(missing_ok=True)
-    report(100, "Complete")
+    report(100, tr("Complete"))
     return folder, clips

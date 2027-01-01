@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import ttk
 from concurrent.futures import ThreadPoolExecutor
 
+from language import tr
 from review import look, preview
 
 START = [(.25, .25), (.75, .25), (.92, .95), (.08, .95)]
@@ -11,7 +12,7 @@ START = [(.25, .25), (.75, .25), (.92, .95), (.08, .95)]
 def choose_court(root, path, duration, corners=None):
     """Corner points as fractions of the picture, [] for the whole picture, None if cancelled."""
     win = tk.Toplevel(root)
-    win.title("Which court?  /  " + path.name)
+    win.title(tr("Which court?"))
     win.transient(root)
     win.resizable(False, False)
     scale = min(win.winfo_fpixels("1i") / 96, win.winfo_screenwidth() * .9 / 896, win.winfo_screenheight() * .72 / 504)
@@ -21,16 +22,16 @@ def choose_court(root, path, duration, corners=None):
     pool = ThreadPoolExecutor(max_workers=1)
     panel = ttk.Frame(win, padding=round(16 * scale))
     panel.pack()
-    ttk.Label(panel, text="Drag the four corners around your court",
+    ttk.Label(panel, text=tr("Drag the four corners around your court"),
               font=look.SUBTITLE).grid(row=0, column=0, columnspan=3, sticky="w")
-    ttk.Label(panel, style="Muted.TLabel", text=(
+    ttk.Label(panel, style="Muted.TLabel", text=tr(
         "Include the players at the far end up to their heads, and leave other courts outside. "
         "Only movement inside the outline counts.")).grid(
         row=1, column=0, columnspan=3, sticky="w", pady=(2, 8))
     canvas = tk.Canvas(panel, width=WIDTH, height=HEIGHT, bg="black", highlightthickness=0)
     canvas.grid(row=2, column=0, columnspan=3)
     image = canvas.create_image(0, 0, anchor="nw")
-    note = canvas.create_text(WIDTH/2, 20, fill="white", font=("Segoe UI", 11), text="Loading picture...")
+    note = canvas.create_text(WIDTH/2, 20, fill="white", font=("Segoe UI", 11), text=tr("Loading picture..."))
     outline = canvas.create_polygon(0, 0, 0, 0, 0, 0, fill="", outline="#ffd400", width=3)
     dots = [canvas.create_oval(0, 0, 0, 0, fill="#ffd400", outline="#122f34", width=2) for _ in points]
     frame = [0, 0, WIDTH, HEIGHT]  # Where the picture lies on the canvas.
@@ -72,7 +73,7 @@ def choose_court(root, path, duration, corners=None):
             canvas.itemconfigure(image, image=canvas.photo)
             canvas.itemconfigure(note, text="")
         except Exception:
-            canvas.itemconfigure(note, text="Picture unavailable here. Move the slider.")
+            canvas.itemconfigure(note, text=tr("Picture unavailable here. Move the slider."))
         draw()
 
     def fetch():
@@ -94,10 +95,10 @@ def choose_court(root, path, duration, corners=None):
     seek = ttk.Scale(panel, from_=0, to=max(0, duration - .5), command=moved)
     seek.set(duration * .3)
     seek.grid(row=3, column=0, columnspan=3, sticky="ew", pady=10)
-    ttk.Button(panel, text="Cancel", command=win.destroy).grid(row=4, column=0, sticky="w")
-    ttk.Button(panel, text="Only one court: use whole picture", command=lambda: finish([])).grid(
+    ttk.Button(panel, text=tr("Cancel"), command=win.destroy).grid(row=4, column=0, sticky="w")
+    ttk.Button(panel, text=tr("Only one court: use whole picture"), command=lambda: finish([])).grid(
         row=4, column=1, sticky="e", padx=8)
-    ttk.Button(panel, text="Follow this court", style="Accent.TButton",
+    ttk.Button(panel, text=tr("Follow this court"), style="Accent.TButton",
                command=lambda: finish([tuple(p) for p in points])).grid(row=4, column=2, sticky="e")
     panel.columnconfigure(0, weight=1)
     draw()

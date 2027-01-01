@@ -5,6 +5,8 @@ from pathlib import Path
 import sys
 import tkinter as tk
 
+from language import tr
+
 REPLY, END_FILE, FILE_LOADED, RESTART, PROPERTY = 5, 7, 8, 21, 22
 FLAG, DOUBLE = 3, 5
 
@@ -103,7 +105,7 @@ class MpvPlayer:
                 if self.playing:
                     self.command("set", "pause", "no")
             elif event.id == END_FILE and ctypes.cast(event.data, POINTER(EndFile)).contents.reason == 4:
-                self.failed("The player cannot show this video.")
+                self.failed(tr("The player cannot show this video."))
             elif event.id == REPLY and event.reply:  # A seek has started or failed.
                 self.seeks -= 1
                 if event.error < 0 and not self.seeks:

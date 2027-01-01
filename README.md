@@ -8,6 +8,7 @@ never uploaded.
 |---|---|---|
 | Get it | [RallySplitter-Setup.exe](https://github.com/WolfgangZeno/rally-splitter/releases/latest) | [Open the web app](https://wolfgangzeno.github.io/rally-splitter/) in Safari, then Share > Add to Home Screen |
 | Needs | Windows 10 or 11, 64 bit. No administrator rights. Internet during setup. | iOS 16.4 or later |
+| Language | English or Chinese (简体中文): click a flag at the top right | English or Chinese (简体中文): tap a flag at the top right |
 | Clips go to | A new folder next to the video, or in a folder you choose | Photos, through the share window |
 
 ## Use
@@ -17,6 +18,7 @@ never uploaded.
    their heads. Only movement inside the outline then counts. Sound is ignored, because it may come
    from another court.
 3. Check the rallies: play them, choose which to export, and correct the start or end where needed.
+   The first rally is not selected, because it often only decides who serves first (this can be turned off).
    On Windows you can also name the clips, add a rally that was missed, and undo changes.
 4. Export. Clips keep the original quality, resolution and frame rate, because the video is copied and
    not compressed again.
@@ -35,11 +37,16 @@ the phone, so leave enough space. From the photo library iOS may convert the vid
 
 ## Limits
 
-- The detector is a simple heuristic, tuned on 81 rallies in three recordings. With a marked court it
-  found about 9 of 10 of them; very short ones, such as a serve that is not returned, may be missed. Clips
-  often run a few seconds past the point, and walking between points can produce extra clips. Mark your
-  court whenever another one is visible: the whole picture mixes the matches. It does not know the
-  rules or see the shuttle.
+- The detector only measures movement and sound. It does not know the rules or see the shuttle. It was tuned
+  on 81 rallies in three recordings. With a marked court it found about 9 of 10 of them there; other halls and
+  camera positions can be worse. Mark your court whenever another one is visible: the whole picture mixes
+  the matches.
+- A failed serve now gets a clip of its own. It can still be joined with the next rally if the players serve
+  again within about 5 seconds, and a very short one may be missed.
+- The app cannot recognise the rally that only decides who serves first. It takes the first rally of a
+  recording for it, lists it and does not select it. Turn this off if your first rally counts. It looks only
+  at the start of the video, not at a second match in the same recording.
+- Clips often run a few seconds past the point, and walking between points can produce extra clips.
 - The camera must stand still.
 - Copied clips start at the keyframe before the rally and tell the player to skip to the right frame.
   A few players ignore this and show up to a second or so more at the start. On Windows, turn off

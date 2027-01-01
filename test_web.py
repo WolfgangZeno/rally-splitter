@@ -12,7 +12,7 @@ import tempfile
 import threading
 import unittest
 
-from detector import detect, find, impacts, LEAD, COURT_LEAD
+from detector import detect, find, first_rally, impacts, LEAD, COURT_LEAD
 from pipeline import analyze, binary, probe
 
 HERE = Path(__file__).parent
@@ -46,7 +46,7 @@ def frames(path, *options):
 class Web(unittest.TestCase):
     def test_same_detector(self):
         rng, cases = random.Random(3), []
-        for n in (0, 3, 40, 300, 900):
+        for n in (0, 3, 40, 300, 900, 1500):
             for _ in range(8):
                 motion, level = [], 1
                 for _ in range(n):
@@ -55,15 +55,16 @@ class Web(unittest.TestCase):
                 hits = sorted({round(rng.uniform(0, n / 5 + .1), 2) for _ in range(n // 5)})
                 sound = [rng.uniform(5, 40) * (30 if rng.random() < .04 else 1) for _ in range(n)]
                 cases.append([motion, hits, n / 5, sound, rng.choice([LEAD, COURT_LEAD])])
-        script = ("import {detect,find,impacts} from './web/detector.js';let s='';"
+        script = ("import {detect,find,firstRally,impacts} from './web/detector.js';let s='';"
                   "for await(const c of process.stdin)s+=c;"
-                  "console.log(JSON.stringify(JSON.parse(s).map(([m,h,d,l,p])=>[detect(m,h,d,p),impacts(l),find(m,h,d,p>1)])))")
+                  "console.log(JSON.stringify(JSON.parse(s).map(([m,h,d,l,p])=>[detect(m,h,d,p),impacts(l),find(m,h,d,p>1)]).map(r=>[...r,firstRally(r[2])])))")
         out = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps(cases),
                              capture_output=True, text=True, cwd=HERE, check=True).stdout
-        for (motion, hits, duration, sound, lead), (clips, events, found) in zip(cases, json.loads(out)):
+        for (motion, hits, duration, sound, lead), (clips, events, found, first) in zip(cases, json.loads(out)):
             self.assertEqual(events, impacts(sound))
             both = find(motion, hits, duration, lead > 1)
             self.assertEqual([c[2] for c in found], [c[2] for c in both])
+            self.assertEqual(None if first < 0 else first, first_rally(both))
             for got, want in zip(found, both):
                 self.assertAlmostEqual(got[0], want[0], places=9)
                 self.assertAlmostEqual(got[1], want[1], places=9)

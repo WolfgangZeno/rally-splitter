@@ -2,13 +2,15 @@
 import copy
 import re
 
+from language import tr
+
 RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{p}{n}" for p in ("COM", "LPT") for n in range(1, 10))}
 
 
-def time_text(seconds):
-    """83.46 -> 1 min 23 s"""
+def time_text(seconds, short=False):
+    """83.46 -> 1 min 23 s. short leaves out 0 min."""
     minutes, rest = divmod(round(seconds), 60)
-    return f"{minutes} min {rest} s"
+    return tr("{0} s", rest) if short and not minutes else tr("{0} min {1} s", minutes, rest)
 
 
 def clean_name(text, fallback="Rally"):
@@ -36,14 +38,16 @@ def clip_names(base, count, own=()):
 class Rallies:
     def __init__(self, clips, duration, base="Rally"):
         self.duration, self.base = duration, base
-        # A clip may carry a third value: False if it is probably not a rally. It is listed but not selected.
-        self.rows = [self.row(a, b, keep=all(sure), sure=all(sure)) for a, b, *sure in clips]
+        # A clip may carry a third value: False if it is probably not a rally, "first" if it is the rally
+        # that only decides who serves. Both are listed but not selected.
+        self.rows = [self.row(a, b, keep=kind == [True], sure=kind == [True], first=kind == ["first"])
+                     for a, b, kind in ([a, b, kind or [True]] for a, b, *kind in clips)]
         self.index = next((i for i, row in enumerate(self.rows) if row["keep"]), 0)
         self.past, self.future = [], []
 
     @staticmethod
-    def row(start, end, name=None, keep=True, sure=True):
-        return {"start": start, "end": end, "name": name, "keep": keep, "sure": sure}
+    def row(start, end, name=None, keep=True, sure=True, first=False):
+        return {"start": start, "end": end, "name": name, "keep": keep, "sure": sure, "first": first}
 
     @property
     def current(self):
@@ -98,7 +102,7 @@ class Rallies:
             self.index = i + 1
         elif action == "merge" and i+1 < len(rows):
             self.remember()
-            self.rows[i:i+2] = [{**row, "end": rows[i+1]["end"], "keep": True, "sure": True}]
+            self.rows[i:i+2] = [{**row, "end": rows[i+1]["end"], "keep": True, "sure": True, "first": False}]
         elif action == "remove" and row:
             self.remember()
             self.rows.pop(i)

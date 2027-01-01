@@ -1,0 +1,168 @@
+"""The language of the app. English texts are the keys, so a missing translation shows English."""
+import ctypes
+
+from settings import load_settings
+
+NAMES = {"en": "English", "zh": "简体中文"}
+CHINESE = {
+    # Main window
+    "Ready for MP4 or MOV. You can also drop the video here.": "请选择 MP4 或 MOV 视频，也可以直接拖到这里。",
+    "Ready for MP4 or MOV": "请选择 MP4 或 MOV 视频",
+    "Cuts a badminton video into one clip per rally.": "把羽毛球视频按回合剪成一个个片段。",
+    "Clip name": "片段名称",
+    "Game scores (optional)": "各局比分（可选）",
+    "For example 21-18, 19-21. Leave blank for partial footage.": "例如 21-18, 19-21。不是完整比赛时请留空。",
+    "Saved as {0}.mp4, {1}.mp4 ...": "保存为 {0}.mp4、{1}.mp4……",
+    "Save clips to": "保存位置",
+    "Beside the video": "视频所在文件夹",
+    "Change...": "更改…",
+    "A new folder beside the video": "在视频旁边新建文件夹",
+    "Review before export": "导出前检查",
+    "Play, select, correct and name the rallies.": "播放、选择、修正和命名回合。",
+    "Mark my court": "标出我的场地",
+    "For videos that also show other courts.": "适用于画面里还有其他场地的视频。",
+    "First rally decides the serve": "第一回合只决定发球权",
+    "It is listed but not selected. Turn off if it counts.": "会列出，但不选中。如果算分，请关闭。",
+    "Keep original quality": "保持原画质",
+    "Fast. Turn off to convert the clips to H.264.": "速度快。关闭后片段会转换为 H.264。",
+    "Choose video and split": "选择视频并剪辑",
+    "Open clips folder": "打开片段文件夹",
+    "Check for updates": "检查更新",
+    "Update to {0}": "更新到 {0}",
+    "Version {0}": "版本 {0}",
+    "Cancel": "取消",
+    "Stopping...": "正在停止…",
+    "Videos": "视频",
+    "All files": "所有文件",
+    "Drop one MP4 or MOV video.": "请只拖入一个 MP4 或 MOV 视频。",
+    "Game scores": "各局比分",
+    "Review": "检查",
+    "Review rally boundaries": "请检查各回合的起止时间",
+    "Could not finish processing": "处理未完成",
+    "Stopped. Finished clips were kept.": "已停止。已完成的片段已保留。",
+    "Saved {0} clips": "已保存 {0} 个片段",
+    "{0} points expected": "按比分应有 {0} 个回合",
+    "{0} unsure parts left out, turn on the review to see them": "{0} 个不确定的片段未导出，开启“导出前检查”可查看",
+    "first rally left out": "第一回合未导出",
+    "No sustained movement detected.": "没有检测到持续的运动。",
+    "Clips cannot be saved in\n{0}\n\nChoose another folder with the button beside \"Save clips to\".":
+        "无法把片段保存到\n{0}\n\n请用“保存位置”旁边的按钮选择其他文件夹。",
+    "Install version {0} now?\n\nRally Splitter closes and starts again. Your clips and settings are kept.":
+        "现在安装版本 {0} 吗？\n\nRally Splitter 会关闭并重新启动，片段和设置都会保留。",
+    "Downloading the new version": "正在下载新版本",
+    "The update failed. {0}": "更新失败。{0}",
+    "GitHub cannot be reached. Try again later.": "无法连接 GitHub，请稍后再试。",
+    "Version {0} is the newest version.": "版本 {0} 已是最新版本。",
+    "The new version cannot be verified.": "无法验证新版本。",
+    "The download is damaged. Please try again.": "下载的文件已损坏，请重试。",
+    # Processing
+    "Reading video details": "正在读取视频信息",
+    "Watching the court": "正在分析场上的运动",
+    "Listening for racket hits": "正在识别击球声",
+    "Saving rally {0} of {1}": "正在保存第 {0} 个回合，共 {1} 个",
+    "Complete": "完成",
+    "FFmpeg is missing. Run RallySplitter-Setup.exe again with an internet connection.":
+        "缺少 FFmpeg。请联网后重新运行 RallySplitter-Setup.exe。",
+    "FFmpeg failed on {0}": "FFmpeg 无法处理 {0}",
+    "Cannot read the video duration.": "无法读取视频时长。",
+    "The marked court is too small.": "标出的场地太小。",
+    "Select a longer recording.": "请选择更长的视频。",
+    "No readable video frames.": "视频中没有可读取的画面。",
+    "Too many existing output folders.": "已有的输出文件夹太多。",
+    # Court window
+    "Which court?": "哪个场地？",
+    "Drag the four corners around your court": "拖动四个角，框住你的场地",
+    "Include the players at the far end up to their heads, and leave other courts outside. "
+    "Only movement inside the outline counts.":
+        "要包括远端球员的头部，不要包括其他场地。只统计框内的运动。",
+    "Loading picture...": "正在加载画面…",
+    "Picture unavailable here. Move the slider.": "这里没有画面，请移动滑块。",
+    "Only one court: use whole picture": "只有一个场地：使用整个画面",
+    "Follow this court": "分析这个场地",
+    # Review window
+    "Review rallies": "检查回合",
+    "Export": "导出",
+    "File name": "文件名",
+    "Serve": "发球",
+    "End": "结束",
+    "Length": "时长",
+    "Clip names": "片段命名",
+    "Name": "名称",
+    "The whole video. Green: the rally you are checking. Blue: the other rallies. Grey: not exported. "
+    "Click or drag to move.":
+        "整个视频。绿色：正在检查的回合。蓝色：其他回合。灰色：不导出。点击或拖动可跳转。",
+    "Play": "播放",
+    "Pause": "暂停",
+    "not exported": "不导出",
+    "decides serve": "决定发球权",
+    "unsure": "不确定",
+    "{0} rallies, {1} selected": "{0} 个回合，已选 {1} 个",
+    "({0} points expected)": "（按比分应有 {0} 个）",
+    "Saved as {0}.mp4": "保存为 {0}.mp4",
+    "Saved as {0}.mp4 and so on": "保存为 {0}.mp4，依此类推",
+    "Nothing selected": "未选择任何回合",
+    "Export {0} clip": "导出 {0} 个片段",
+    "Export {0} clips": "导出 {0} 个片段",
+    "Go to a free position between two rallies to add one.": "请先移到两个回合之间的空白位置，再添加。",
+    "Not possible at this position. Rallies stay in order and cannot overlap.":
+        "这个位置不可以。回合必须按顺序排列，不能重叠。",
+    "Select the rally for export first.": "请先勾选这个回合。",
+    "Close without exporting? Your changes will be lost.": "不导出就关闭吗？所做的修改会丢失。",
+    "Play rally": "播放回合",
+    "\u2212 1 s": "\u2212 1 秒",
+    "+ 1 s": "+ 1 秒",
+    "Go to serve": "转到发球",
+    "Go to end": "转到结束",
+    "Set serve": "设为发球",
+    "Set end": "设为结束",
+    "Split": "拆分",
+    "Add rally": "添加回合",
+    "Merge next": "与下一个合并",
+    "Remove": "删除",
+    "The rally starts at the current position.": "回合从当前位置开始。",
+    "The rally ends at the current position.": "回合在当前位置结束。",
+    "Cut the rally in two at the current position.": "在当前位置把回合分成两个。",
+    "Add a rally that was missed. Go to its start, between two rallies. It gets 5 seconds, then use Set end.":
+        "添加漏掉的回合。先移到它的开始处（在两个回合之间），新回合长 5 秒，再用“设为结束”调整。",
+    "Join this rally and the next one.": "把这个回合和下一个合并。",
+    "Take this rally off the list. Undo brings it back.": "从列表中删除这个回合，可用“撤销”恢复。",
+    "Picture unavailable here. Move the position slightly.": "这里没有画面，请稍微移动位置。",
+    "The player cannot show this video.": "播放器无法播放这个视频。",
+    "Undo": "撤销",
+    "Redo": "重做",
+    "Select all": "全选",
+    "Select none": "全不选",
+    "Rename": "重命名",
+    "{0} unsure part is not selected. Tick what is a rally.": "{0} 个不确定的片段未选中。是回合的请勾选。",
+    "{0} unsure parts are not selected. Tick what is a rally.": "{0} 个不确定的片段未选中。是回合的请勾选。",
+    "The first rally is not selected, because it decides the serve.": "第一回合只决定发球权，因此未选中。",
+    "Space play/pause   Left/Right 1 s   Ctrl+Z undo   F2 rename":
+        "空格 播放/暂停   左/右 1 秒   Ctrl+Z 撤销   F2 重命名",
+    "Enter each game as 21-18 or 21-18, 19-21, 21-16.": "请按 21-18 或 21-18, 19-21, 21-16 的格式输入各局比分。",
+    "Enter a completed score or leave it blank.": "请输入完整的比分，或者留空。",
+    "{0} min {1} s": "{0} 分 {1} 秒",
+    "{0} s": "{0} 秒",
+}
+current = "en"
+
+
+def use(code=None):
+    """Switch to a language, or to the saved one. The first time it is the language of Windows."""
+    global current
+    code = code or load_settings().get("language")
+    if code not in NAMES:
+        try:
+            code = "zh" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3ff == 4 else "en"
+        except (AttributeError, OSError):
+            code = "en"
+    current = code
+
+
+def tr(text, *values):
+    """The text in the chosen language, with {0}, {1} ... filled in."""
+    if current == "zh":
+        text = CHINESE.get(text, text)
+    return text.format(*values) if values else text
+
+
+use()

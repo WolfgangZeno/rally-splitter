@@ -105,16 +105,57 @@ export function refine(clips, hits) {
 }
 
 // ---- Marked court ---- See detector.py.
-const BASE = -2.947, FAVOUR = 1.2, CHANGE = 4, SHORTEST = 4, LONGEST = 40;
-const CLUES = [[0, 1, 'mean', .454], [1, 6, 'mean', 1.136], [6, 16, 'mean', .387], [-5, 0, 'mean', .772],
-  [-15, -5, 'mean', .501], [-10, 1, 'min', -1.506], [1, 11, 'min', 1.15], [-30, 0, 'mean', -1.393],
-  [0, 30, 'mean', 3.456]];
+const BASE = -2.947, SHORT_BASE = -2.078, FAVOUR = 1.2, CHANGE = 4, SHORT_FAVOUR = .6, SHORT_CHANGE = 2;
+const SHORTEST = 4, LONGEST = 40, LULL = 12, BREAK = 20, OPENING = 10, MATCH = 5;
+const CLUES = [[0, 1, 'mean', .454, .418], [1, 6, 'mean', 1.136, 1.314], [6, 16, 'mean', .387, .317],
+  [-5, 0, 'mean', .772, .747], [-15, -5, 'mean', .501, .064], [-10, 1, 'min', -1.506, -2.139],
+  [1, 11, 'min', 1.15, 1.405], [-30, 0, 'mean', -1.393, -1.518], [0, 30, 'mean', 3.456, 2.816]];
 
+function division(scores, change) {
+  const n = scores.length, total = [0], best = [0], came = [null], clips = [];
+  for (const score of scores) total.push(total.at(-1) + score);
+  let gain = -Infinity, begin = 0;
+  for (let i = 1; i <= n; i++) {
+    best[i] = best[i - 1];
+    came[i] = null;
+    const j = i - SHORTEST;
+    if (j >= 0 && best[j] - total[j] > gain) { gain = best[j] - total[j]; begin = j; }
+    if (gain + total[i] - change > best[i]) { best[i] = gain + total[i] - change; came[i] = begin; }
+  }
+  for (let i = n; i > 0;) {
+    if (came[i] === null) i--;
+    else { clips.unshift([came[i], i]); i = came[i]; }
+  }
+  return clips;
+}
+
+// Separate rallies that were taken for one: a new rally starts from a standstill.
+function divide([a, b], found, level, scores) {
+  let parts = found.map(([x, y]) => [Math.max(a, x), Math.min(b, y)]).filter(([x, y]) => y - x >= SHORTEST);
+  if (!parts.length) parts = [[a, b]];
+  parts[0][0] = a;
+  parts.at(-1)[1] = b;
+  const strength = parts.map(([x, y]) => {
+    let peak = 0, run = 0;
+    for (const score of scores.slice(x, y)) { run = Math.max(0, run + score); peak = Math.max(peak, run); }
+    return peak;
+  });
+  const strongest = strength.indexOf(Math.max(...strength)), result = [];
+  parts.forEach(([x, y], k) => {
+    const serve = k === strongest || Math.min(...level.slice(Math.max(0, x - 10), x + 1)) <= 0;
+    const last = result.at(-1), pause = last ? x - last[1] : BREAK;
+    if (pause < LULL || pause < BREAK && !(serve && last[2])) { last[1] = y; last[2] = serve || last[2]; }
+    else result.push([x, y, serve]);
+  });
+  return result;
+}
+
+// [start, end, sure] where movement looks like play rather than like walking or waiting.
 export function findPlay(motion, duration) {
   const n = motion.length;
   if (!n) return [];
   const smooth = motion.map((v, i) => median([motion[Math.max(0, i - 1)], v, motion[Math.min(n - 1, i + 1)]]));
-  const level = [];
+  const level = [], scores = [], short = [];
   for (let i = 0; i < n; i += FPS) {
     const nearby = sorted(smooth.slice(Math.max(0, i - 30 * FPS), i + 31 * FPS));
     const low = percentile(nearby, .15), high = percentile(nearby, .92);
@@ -122,29 +163,20 @@ export function findPlay(motion, duration) {
       level.push(Math.min(1.6, Math.max(-.5, (v - low) / Math.max(high - low, .3))));
     }
   }
-  const total = [0];
   for (let i = 0; i < n; i++) {
-    let score = BASE + FAVOUR;
-    for (const [first, last, how, weight] of CLUES) {
+    let score = BASE + FAVOUR, other = SHORT_BASE + SHORT_FAVOUR;
+    for (const [first, last, how, weight, shortWeight] of CLUES) {
       const part = level.slice(Math.max(0, Math.min(n - 1, i + first)), Math.max(1, Math.min(n, i + last)));
-      score += weight * (how === 'min' ? Math.min(...part) : part.reduce((sum, v) => sum + v, 0) / part.length);
+      const value = how === 'min' ? Math.min(...part) : part.reduce((sum, v) => sum + v, 0) / part.length;
+      score += weight * value;
+      other += shortWeight * value;
     }
-    total.push(total[i] + score);
+    scores.push(score);
+    short.push(other);
   }
-  const best = [0], came = [null];
-  let gain = -Infinity, begin = 0;
-  for (let i = 1; i <= n; i++) {
-    best[i] = best[i - 1];
-    came[i] = null;
-    const j = i - SHORTEST;
-    if (j >= 0 && best[j] - total[j] > gain) { gain = best[j] - total[j]; begin = j; }
-    if (gain + total[i] - CHANGE > best[i]) { best[i] = gain + total[i] - CHANGE; came[i] = begin; }
-  }
-  const clips = [];
-  for (let i = n; i > 0;) {
-    if (came[i] === null) i--;
-    else { clips.unshift([came[i] / FPS, i / FPS]); i = came[i]; }
-  }
+  const parts = division(short, SHORT_CHANGE);
+  const clips = division(scores, CHANGE).flatMap(clip => divide(clip, parts, level, scores))
+    .map(([x, y, sure]) => [x / FPS, y / FPS, sure]);
   clips.forEach((clip, k) => {
     const [a, b] = clip, before = clips[k - 1];
     clip[0] = Math.max(0, a - 1.5);
@@ -156,24 +188,44 @@ export function findPlay(motion, duration) {
 
 // [start, end, sure] of every rally.
 export function find(motion, hits, duration, court) {
+  const play = findPlay(motion, duration);
   if (!court) {
-    return detect(motion, hits, duration).flatMap(([a, b]) => {
-      if (b - a <= LONGEST) return [[a, b, true]];
-      const parts = findPlay(motion, duration).map(([x, y]) => [Math.max(a, x), Math.min(b, y), true])
-        .filter(([x, y]) => y - x > 1);
-      return parts.length ? parts : [[a, b, true]];
-    });
+    const clips = [];
+    for (const [a, b] of detect(motion, hits, duration)) {
+      const parts = play.map(([x, y, sure]) => [Math.max(a, x), Math.min(b, y), sure]).filter(([x, y]) => y - x > 1);
+      if (b - a > LONGEST && parts.length) { clips.push(...parts); continue; }
+      clips.push([a, b, true]);
+      let last = null;
+      for (const [x, y, sure] of parts) {
+        if (!sure || y - x < 5) continue;
+        if (last !== null && x - last >= 1.5) { clips.at(-1)[1] = last; clips.push([x, b, true]); }
+        last = y;
+      }
+    }
+    return opening(clips);
   }
-  const clips = findPlay(motion, duration), result = clips.map(([a, b]) => [a, b, true]);
+  const result = [...play];
   for (let [a, b] of detect(motion, [], duration, COURT_LEAD)) {
-    for (const [x, y] of [...clips, [b, b]]) {
+    for (const [x, y] of [...play, [b, b]]) {
       if (y > a) {
-        if (Math.min(x, b) - a >= 2.5) result.push([a, Math.min(x, b), !clips.length]);
+        if (Math.min(x, b) - a >= 2.5) result.push([a, Math.min(x, b), !play.length]);
         a = Math.max(a, y);
       }
     }
   }
-  return result.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  return opening(result.sort((p, q) => p[0] - q[0] || p[1] - q[1]));
+}
+
+// Players who walk onto the court after starting the camera are not a rally.
+function opening(clips) {
+  if (clips.filter(clip => clip[2]).length >= MATCH && clips[0][0] < .5 && clips[0][1] < OPENING) clips[0][2] = false;
+  return clips;
+}
+
+// Index of the rally that only decides who serves first, or -1. An excerpt has none.
+export function firstRally(clips) {
+  const sure = clips.flatMap(([, , certain], i) => certain ? [i] : []);
+  return sure.length >= MATCH ? sure[0] : -1;
 }
 
 // Mask of the marked court: bounding box as fractions, one byte per cell, covered share.

@@ -27,7 +27,7 @@ if (git -C $clone ls-remote --heads origin main) {
     if ($LASTEXITCODE) { throw 'Pull failed' }
 }
 $files = 'README.md', 'LICENSE', '.gitignore', 'app.py', 'court.py', 'detector.py', 'pipeline.py', 'review.py',
-         'player.py', 'mpv_player.py', 'rallies.py', 'settings.py', 'updates.py', 'version.py', 'CHANGELOG.md',
+         'player.py', 'mpv_player.py', 'rallies.py', 'settings.py', 'language.py', 'flags.py', 'updates.py', 'version.py', 'CHANGELOG.md',
          'test_splitter.py', 'test_web.py', 'build.ps1', '.github/FUNDING.yml'
 New-Item -ItemType Directory -Force "$clone/.github" | Out-Null
 foreach ($file in $files) { Copy-Item -LiteralPath "$source/$file" -Destination "$clone/$file" -Force }

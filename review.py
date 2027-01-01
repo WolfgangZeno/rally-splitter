@@ -12,6 +12,7 @@ except ImportError:  # From source it lies in the folder that all tools share.
     sys.path.append(str(Path(__file__).resolve().parent.parent / "00_shared files"))
     import win11_style as look
 
+from language import tr
 from pipeline import binary
 from player import open_player
 from rallies import Rallies, time_text
@@ -25,10 +26,10 @@ def score_total(text):
     for game in text.split(","):
         match = re.fullmatch(r"\s*(\d{1,3})\s*[-:]\s*(\d{1,3})\s*", game)
         if not match:
-            raise ValueError("Enter each game as 21-18 or 21-18, 19-21, 21-16.")
+            raise ValueError(tr("Enter each game as 21-18 or 21-18, 19-21, 21-16."))
         total += sum(map(int, match.groups()))
     if not total:
-        raise ValueError("Enter a completed score or leave it blank.")
+        raise ValueError(tr("Enter a completed score or leave it blank."))
     return total
 
 
@@ -47,7 +48,7 @@ def review(root, path, clips, info, expected, base="Rally"):
     duration = info["duration"]
     list_ = Rallies(clips, duration, base)
     win = tk.Toplevel(root)
-    win.title("Review rallies  /  " + path.name)
+    win.title(tr("Review rallies"))
     win.geometry(f"{int(win.winfo_screenwidth()*.86)}x{int(win.winfo_screenheight()*.82)}")
     scale = win.winfo_fpixels("1i") / 96
     result = []
@@ -65,12 +66,11 @@ def review(root, path, clips, info, expected, base="Rally"):
     summary = ttk.Label(left, font=look.SUBTITLE)
     summary.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, pad))
     tree = ttk.Treeview(left, selectmode="browse", columns=("name", "start", "end", "length"))
-    mark = look.check_list(tree, "Export", int(58 * scale))
-    for column, text, width, side in (("name", "File name", 150, "w"),
-                                      ("start", "Serve", 98, "e"), ("end", "End", 98, "e"),
-                                      ("length", "Length", 98, "e")):
-        tree.heading(column, text=text)
-        tree.column(column, width=int(width * scale), anchor=side, stretch=column == "name")
+    mark = look.check_list(tree, tr("Export"), int(58 * scale))
+    for column, text, width in (("name", "File name", 150), ("start", "Serve", 98), ("end", "End", 98),
+                                ("length", "Length", 98)):
+        tree.heading(column, text=tr(text))
+        tree.column(column, width=int(width * scale), anchor="center", stretch=column == "name")
     tree.tag_configure("off", foreground=look.MUTED)
     tree.grid(row=1, column=0, sticky="ns")
     bar = ttk.Scrollbar(left, command=tree.yview)
@@ -78,10 +78,10 @@ def review(root, path, clips, info, expected, base="Rally"):
     tree.configure(yscrollcommand=bar.set)
     picks = ttk.Frame(left)
     picks.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
-    naming = ttk.LabelFrame(left, text="Clip names", padding=pad)
+    naming = ttk.LabelFrame(left, text=tr("Clip names"), padding=pad)
     naming.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(pad, 0))
     naming.columnconfigure(1, weight=1)
-    ttk.Label(naming, text="Name").grid(row=0, column=0, padx=(0, pad))
+    ttk.Label(naming, text=tr("Name")).grid(row=0, column=0, padx=(0, pad))
     name = tk.StringVar(value=base)
     ttk.Entry(naming, textvariable=name).grid(row=0, column=1, sticky="ew")
     example = ttk.Label(naming, style="Muted.TLabel")
@@ -93,13 +93,13 @@ def review(root, path, clips, info, expected, base="Rally"):
     right.columnconfigure(0, weight=1)
     right.rowconfigure(0, weight=1)
     line = tk.Canvas(right, height=int(30 * scale), bg=look.LINE, highlightthickness=0, cursor="hand2")
-    look.tip(line, "The whole video. Green: the rally you are checking. Blue: the other rallies. "
-                   "Grey: not exported. Click or drag to move.")
+    look.tip(line, tr("The whole video. Green: the rally you are checking. Blue: the other rallies. "
+                      "Grey: not exported. Click or drag to move."))
     buttons = {}
 
     def moved(t, playing):
         clock.config(text=time_text(t))
-        buttons["play"].config(text="Pause" if playing else "Play")
+        buttons["play"].config(text=tr("Pause" if playing else "Play"))
         head()
 
     player = open_player(right, path, duration, info, moved, lambda text: message.config(text=text))
@@ -107,7 +107,7 @@ def review(root, path, clips, info, expected, base="Rally"):
     line.grid(row=1, column=0, sticky="ew", pady=pad)
 
     def button(parent, text, action, key=None):
-        item = ttk.Button(parent, text=text, command=action, takefocus=False)
+        item = ttk.Button(parent, text=tr(text), command=action, takefocus=False)
         item.pack(side="left", fill="x", expand=True, padx=2)
         if key:
             buttons[key] = item
@@ -163,22 +163,23 @@ def review(root, path, clips, info, expected, base="Rally"):
                 tree.insert("", "end", iid=str(i))
         for i, (row, label) in enumerate(zip(rows, names)):
             tree.item(str(i), tags=() if label else ("off",), values=(
-                label or ("not exported" if row["sure"] else "unsure"),
+                label or tr("decides serve" if row["first"] else "not exported" if row["sure"] else "unsure"),
                 time_text(row["start"]), time_text(row["end"]),
-                time_text(round(row["end"]) - round(row["start"])).removeprefix("0 min ")))
+                time_text(round(row["end"]) - round(row["start"]), short=True)))
             mark(str(i), label)
         if rows:
             tree.selection_set(str(list_.index))
             tree.focus(str(list_.index))
             tree.see(str(list_.index))
         kept = sum(row["keep"] for row in rows)
-        text = f"{sum(row['sure'] for row in rows)} rallies, {kept} selected"
+        text = tr("{0} rallies, {1} selected", sum(row["sure"] for row in rows), kept)
         if expected:
-            text += f"   ({expected} points expected)"
+            text += "   " + tr("({0} points expected)", expected)
         summary.config(text=text)
         first = next((label for label in names if label), None)
-        example.config(text=f"Saved as {first}.mp4" + (" and so on" if kept > 1 else "") if first else "Nothing selected")
-        buttons["export"].config(text=f"Export {kept} {'clip' if kept == 1 else 'clips'}",
+        example.config(text=tr("Saved as {0}.mp4 and so on" if kept > 1 else "Saved as {0}.mp4", first)
+                       if first else tr("Nothing selected"))
+        buttons["export"].config(text=tr("Export {0} clip" if kept == 1 else "Export {0} clips", kept),
                                  state="normal" if kept else "disabled")
         buttons["undo"].config(state="normal" if list_.past else "disabled")
         buttons["redo"].config(state="normal" if list_.future else "disabled")
@@ -209,8 +210,8 @@ def review(root, path, clips, info, expected, base="Rally"):
         say()
         t = player.position
         if not list_.edit(action, t):
-            say("Go to a free position between two rallies to add one." if action == "add" else
-                "Not possible at this position. Rallies stay in order and cannot overlap.")
+            say(tr("Go to a free position between two rallies to add one." if action == "add" else
+                   "Not possible at this position. Rallies stay in order and cannot overlap."))
             return
         refresh()
         if action in ("merge", "remove"):
@@ -264,7 +265,7 @@ def review(root, path, clips, info, expected, base="Rally"):
         """Edit the name in place."""
         finish_rename()
         if not list_.current or not list_.current["keep"]:
-            say("Select the rally for export first.")
+            say(tr("Select the rally for export first."))
             return
         i = list_.index
         tree.see(str(i))
@@ -305,8 +306,8 @@ def review(root, path, clips, info, expected, base="Rally"):
         win.destroy()
 
     def cancel():
-        if list_.past and not messagebox.askyesno("Review rallies", "Close without exporting? "
-                                                  "Your changes will be lost.", parent=win):
+        if list_.past and not messagebox.askyesno(tr("Review rallies"), tr(
+                "Close without exporting? Your changes will be lost."), parent=win):
             return
         player.close()
         win.destroy()
@@ -325,21 +326,25 @@ def review(root, path, clips, info, expected, base="Rally"):
                                  "It gets 5 seconds, then use Set end."),
             ("Merge next", "merge", "Join this rally and the next one."),
             ("Remove", "remove", "Take this rally off the list. Undo brings it back.")):
-        look.tip(button(edits, text, lambda a=action: edit(a)), help_)
+        look.tip(button(edits, text, lambda a=action: edit(a)), tr(help_))
     button(edits, "Undo", lambda: travel(list_.undo), "undo")
     button(edits, "Redo", lambda: travel(list_.redo), "redo")
     button(picks, "Select all", lambda: keep_all(True))
     button(picks, "Select none", lambda: keep_all(False))
     button(picks, "Rename", rename)
-    ttk.Button(foot, text="Cancel", command=cancel, takefocus=False).pack(side="left")
+    ttk.Button(foot, text=tr("Cancel"), command=cancel, takefocus=False).pack(side="left")
     buttons["export"] = ttk.Button(foot, command=accept, style="Accent.TButton", takefocus=False)
     buttons["export"].pack(side="right")
     message.pack(side="left", padx=pad * 2)
-    doubts = sum(not row["sure"] for row in list_.rows)
+    doubts, notes = sum(not row["sure"] and not row["first"] for row in list_.rows), []
+    if any(row["first"] for row in list_.rows):
+        notes.append(tr("The first rally is not selected, because it decides the serve."))
     if doubts:
-        message.config(text=f"{doubts} unsure {'part is' if doubts == 1 else 'parts are'} not selected. "
-                            "Tick what is a rally.")
-    ttk.Label(foot, style="Muted.TLabel", text="Space play/pause   Left/Right 1 s   Ctrl+Z undo   F2 rename").pack(side="right", padx=pad * 2)
+        notes.append(tr("{0} unsure part is not selected. Tick what is a rally." if doubts == 1 else
+                        "{0} unsure parts are not selected. Tick what is a rally.", doubts))
+    message.config(text="  ".join(notes))
+    ttk.Label(foot, style="Muted.TLabel", text=tr(
+        "Space play/pause   Left/Right 1 s   Ctrl+Z undo   F2 rename")).pack(side="right", padx=pad * 2)
 
     def shortcut(action):
         def handler(event):
@@ -368,6 +373,9 @@ def review(root, path, clips, info, expected, base="Rally"):
         win.update()
         if win.winfo_exists():
             tree.focus_set()
+            tree.yview_moveto(0)  # Rows that are not selected may come first.
+            if list_.rows:
+                tree.see(str(list_.index))
             jump("start") if list_.rows else player.show(0)
             root.wait_window(win)
     finally:

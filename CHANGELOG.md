@@ -1,5 +1,15 @@
 # Version history
 
+## 1.2.3 (2027-01-01)
+
+Windows and iPhone
+- Chinese (简体中文) as a second language. The app starts in the language of the system. The flags at the top right switch it.
+- A failed serve gets a clip of its own instead of being joined with the rally before or after it. In our test
+  recordings no rallies are joined any more. With pauses cut to 5 seconds, 6 of 81 are joined instead of 24.
+- New option: the first rally only decides who serves. It is listed but not selected. Turn it off if it counts.
+- Players who walk onto the court at the start of a recording are listed as unsure and not selected.
+- Windows: the list of rallies is centred, and no window shows the name of the video in its title.
+
 ## 1.2.2 (2026-12-31)
 
 Windows

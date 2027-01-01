@@ -9,6 +9,7 @@ import tempfile
 import time
 import urllib.request
 
+from language import tr
 from version import VERSION
 
 API = "https://api.github.com/repos/WolfgangZeno/rally-splitter/releases/latest"
@@ -39,7 +40,7 @@ def newer():
     asset = next(a for a in release["assets"] if a["name"] == SETUP)
     kind, _, checksum = (asset.get("digest") or "").partition(":")
     if kind != "sha256" or not asset["browser_download_url"].startswith(PAGE + "/download/"):
-        raise ValueError("The new version cannot be verified.")
+        raise ValueError(tr("The new version cannot be verified."))
     return {"version": release["tag_name"].lstrip("v"), "url": asset["browser_download_url"],
             "sha256": checksum, "size": asset["size"]}
 
@@ -57,7 +58,7 @@ def download(update, progress=lambda share: None):
                 got += len(block)
                 progress(min(1, got / update["size"]))
         if checksum.hexdigest() != update["sha256"].lower():
-            raise ValueError("The download is damaged. Please try again.")
+            raise ValueError(tr("The download is damaged. Please try again."))
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise
