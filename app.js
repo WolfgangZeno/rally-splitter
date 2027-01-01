@@ -5,30 +5,48 @@ const $ = id => document.getElementById(id);
 translatePage();
 const video = $('video'), seek = $('seek');
 const START = [[.25, .3], [.75, .3], [.92, .95], [.08, .95]];
+const VERSION = 'rally-5';  // As in sw.js.
+let report = null, untouched = '';  // What the detector found, and the list before any correction.
 let corners = START.map(p => [...p]), info = null, source = '', name = '';
 let rallies = [], chosen = 0, history = [], made = null, ready = [], playUntil = null, lock = null, busy = false;
 
 // ---- Background worker ----
-const worker = new Worker('worker.js', { type: 'module' });
 const waiting = new Map();
-let serial = 0, onProgress = () => {};
-worker.onmessage = ({ data }) => {
-  if (data.progress !== undefined) return onProgress(data);
-  const job = waiting.get(data.id);
-  waiting.delete(data.id);
-  if (data.error) job.reject(Object.assign(new Error(data.error), { stopped: data.stopped }));
-  else job.resolve(data.result);
-};
-worker.onerror = event => {
-  const text = event.message || tr('The app could not start. Update to iOS 16.4 or later.');
-  waiting.forEach(job => job.reject(new Error(text)));
+let worker, serial = 0, onProgress = () => {}, silent = 0, opened = null, movie = null, partial = null, cancelled = null;
+function startWorker() {
+  worker = new Worker('worker.js', { type: 'module' });
+  worker.onmessage = ({ data }) => {
+    silent = 0;
+    if (data.progress !== undefined) return onProgress(data);
+    const job = waiting.get(data.id);
+    waiting.delete(data.id);
+    if (data.error) job?.reject(Object.assign(new Error(data.error), { stopped: data.stopped }));
+    else job?.resolve(data.result);
+  };
+  worker.onerror = event => {
+    const text = event.message || tr('The app could not start. Update to iOS 16.4 or later.');
+    giveUp(new Error(text));
+    say(text);
+  };
+}
+function giveUp(error) {
+  waiting.forEach(job => job.reject(error));
   waiting.clear();
-  say(text);
-};
+}
+// A new worker for the same video, when the old one no longer answers.
+function restart(error) {
+  worker.terminate();
+  giveUp(error);
+  startWorker();
+  silent = 0;
+  opened = movie && ask('open', { file: movie });
+  opened?.catch(() => {});  // Reported where it is needed.
+}
 const ask = (job, args) => new Promise((resolve, reject) => {
   waiting.set(++serial, { resolve, reject });
   worker.postMessage({ id: serial, job, args });
 });
+startWorker();
 
 // ---- Small helpers ----
 const say = text => { $('message').textContent = tr(text ?? ''); $('message').hidden = !text; };
@@ -46,11 +64,15 @@ async function awake(on) {
     else { await lock?.release(); lock = null; }
   } catch { /* Low power mode may refuse. */ }
 }
-document.addEventListener('visibilitychange', () => { if (busy && !document.hidden) awake(true); });
+document.addEventListener('visibilitychange', () => { silent = 0; if (busy && !document.hidden) awake(true); });
 addEventListener('beforeunload', event => { if (busy) event.preventDefault(); });
 
 // ---- Choose a video ----
+// iOS copies the video before the page gets it, which takes long for a large one and shows nothing.
+$('file').onclick = () => { $('copying').hidden = false; };
+$('file').oncancel = () => { $('copying').hidden = true; };
 $('file').onchange = async event => {
+  $('copying').hidden = true;
   const file = event.target.files[0];
   event.target.value = '';
   if (!file) return;
@@ -61,13 +83,17 @@ $('file').onchange = async event => {
   $('bar').removeAttribute('value');
   try {
     await ask('clear');
-    info = await ask('open', { file });
+    info = null;
+    movie = file;
+    partial = null;
+    info = await (opened = ask('open', { file }));
     if (source) URL.revokeObjectURL(source);
     source = URL.createObjectURL(file);
     name = file.name.replace(/\.\w+$/, '');
     video.src = source;
     video.load();
     seek.max = info.duration;
+    if (recall(file)) return;
     jump(info.duration * .3);
     toCourt();
   } catch (error) {
@@ -150,6 +176,7 @@ video.onerror = () => { if (info) say('The preview cannot play this video here, 
 async function run(text, task) {
   say();
   busy = true;
+  cancelled = null;
   video.pause();
   worker.postMessage({ job: 'resume' });
   show('busy');
@@ -162,29 +189,75 @@ async function run(text, task) {
   if (!lock || lockIgnored) $('busy-hint').hidden = false;
   try { return await task(); } finally { busy = false; onProgress = () => {}; awake(false); }
 }
-$('cancel').onclick = () => { $('cancel').disabled = true; worker.postMessage({ job: 'stop' }); };
+$('cancel').onclick = () => {
+  $('cancel').disabled = true;
+  worker.postMessage({ job: 'stop' });
+  const own = cancelled = {};
+  setTimeout(() => {  // A stuck video decoder does not see the wish to stop.
+    if (busy && cancelled === own) restart(stop());
+  }, 3000);
+};
+
+const stop = () => Object.assign(new Error('Stopped'), { stopped: true });
+const KEEP = 'Keep this page open and the phone unlocked.';
+// What is done and how long it still takes.
+function note(share, began, known = 0) {
+  const spent = (performance.now() - began) / 1000, parts = [];
+  if (info.duration >= 120) parts.push(tr('{0} of {1} min checked.', Math.floor(share * info.duration / 60), Math.ceil(info.duration / 60)));
+  parts.push(spent > 8 && share > known ? tr('About {0} left. ' + KEEP, wait(spent * (1 - share) / (share - known))) : tr(KEEP));
+  $('busy-note').textContent = parts.join(' ');
+}
+
+// Movement in the whole video. If iOS interrupts the decoder, the work continues where it was.
+async function watch(court, share) {
+  // Kept outside, so that a new attempt with the same court goes on as well.
+  const area = JSON.stringify(court), began = performance.now();
+  if (partial?.area !== area) partial = { area, motion: [] };
+  const motion = partial.motion, known = motion.length / 5 / info.duration;
+  onProgress = ({ progress, part }) => {
+    motion.push(...part);
+    $('bar').value = progress * share;
+    note(progress, began, known);
+  };
+  const guard = setInterval(() => {
+    if (!document.hidden && ++silent > 25) restart(Object.assign(new Error('The video decoder stopped. Try again, or restart the phone.'), { renewed: true }));
+  }, 1000);
+  try {
+    for (let tries = 0; ;) {
+      const before = motion.length;
+      try {
+        await opened;
+        motion.push(...await ask('motion', { court, from: before }));
+        partial = null;
+        return motion;
+      } catch (error) {
+        if (cancelled || error.stopped) throw stop();
+        // In the background iOS refuses the decoder. Wait until the app is used again.
+        while (document.hidden) await new Promise(done => { document.addEventListener('visibilitychange', done, { once: true }); });
+        if (cancelled) throw stop();
+        tries = motion.length > before ? 1 : tries + 1;
+        if (tries > 2) throw error;
+        if (!error.renewed) restart(error);
+      }
+    }
+  } finally { clearInterval(guard); }
+}
 
 $('find').onclick = async () => {
   const court = byCourt() ? corners.map(p => [...p]) : null;
   try {
     await run('Watching the court', async () => {
       const share = court || !info.hasSound ? 1 : .9;
-      onProgress = ({ progress, speed }) => {
-        $('bar').value = progress * share;
-        if (progress > .02) $('busy-note').textContent =
-          tr('About {0} left. Keep this page open and the phone unlocked.', wait(info.duration * (1 - progress) / speed));
-      };
-      const motion = await ask('motion', { court });
+      const motion = await watch(court, share);
       const hits = share < 1 ? await listen() : [];
       globalThis.signals = { motion, hits, rallies: find(motion, hits, info.duration, !!court) };  // For test_web.py.
       const first = $('first').checked ? firstRally(globalThis.signals.rallies) : -1;
       rallies = globalThis.signals.rallies.map(([a, b, sure], i) => ({ a, b, keep: sure && i !== first, first: i === first }));
+      report = { court: !!court, first: first < 0 ? null : first, ...globalThis.signals };
+      untouched = plain();
     });
-    history = [];
-    chosen = 0;
-    made = null;
-    toResult();
-    chosen = Math.max(0, rallies.findIndex(r => r.keep));
+    fresh();
+    remember();
     const unsure = rallies.filter(r => !r.keep && !r.first).length, notes = [];
     if (rallies.some(r => r.first)) notes.push(tr('The first rally is not selected, because it decides the serve.'));
     if (unsure) notes.push(tr(unsure === 1 ? '{0} unsure part is not selected. Tick what is a rally.'
@@ -197,6 +270,32 @@ $('find').onclick = async () => {
     if (!error.stopped) say(error.message);
   }
 };
+
+function fresh() {
+  history = [];
+  made = null;
+  chosen = Math.max(0, rallies.findIndex(r => r.keep));
+  $('share-whole').checked = refused = false;  // Asked again for each video.
+  toResult();
+}
+
+// The result of the last video stays on the phone, in case iOS closes the page or the app is left.
+const same = file => [file.name, file.size, info.duration.toFixed(1)].join('|');
+function remember() {
+  try { localStorage.setItem('last', JSON.stringify({ video: same(movie), rallies, report, untouched })); }
+  catch { /* Not remembered. */ }
+}
+function recall(file) {
+  try {
+    const last = JSON.parse(localStorage.getItem('last'));
+    if (last?.video !== same(file) || !last.rallies.length) return false;
+    ({ rallies, report, untouched } = last);
+  } catch { return false; }
+  fresh();
+  jump(rallies[chosen].a);
+  say('These are the rallies from last time. Tap "Change court or video" to search again.');
+  return true;
+}
 
 // Windowed-sinc resampling to mono with FFmpeg's settings (32 taps, cutoff .97, Kaiser 9),
 // because browsers use different filters and the detector would then find different hits.
@@ -233,6 +332,7 @@ function resample(sound, from, to, offset, length) {
 // Racket hits: level of the sound above 1700 Hz in 20 ms blocks at 8 kHz.
 async function listen() {
   $('busy-text').textContent = tr('Listening for racket hits');
+  const began = performance.now();
   const RATE = 8000, PART = 30, levels = [];
   // Second-order Butterworth high-pass, the same filter as in FFmpeg.
   const w = 2 * Math.PI * 1700 / RATE, alpha = Math.sin(w) / (2 * .707), cos = Math.cos(w), a0 = 1 + alpha;
@@ -260,11 +360,13 @@ async function listen() {
       levels.push(Math.sqrt(sum / (stop - i)) * 32768);
     }
     $('bar').value = .9 + .1 * to / info.duration;
+    note(to / info.duration, began);
   }
   return impacts(levels);
 }
 
 // ---- Review ----
+const plain = () => JSON.stringify(rallies.map(r => [r.a, r.b, !!r.keep]));
 function toResult() {
   show('work', 'result');
   drawCourt();
@@ -274,6 +376,7 @@ function toResult() {
 function changed() {
   made = null;
   draw();
+  remember();
 }
 function draw() {
   $('count').textContent = tr(rallies.length === 1 ? '{0} rally' : '{0} rallies', rallies.length);
@@ -339,15 +442,15 @@ function edit(action) {
     if (history.length) [rallies, chosen] = JSON.parse(history.pop());
     return changed();
   }
-  if (action === 'start' && r && t >= low && t <= r.b - .1) r.a = t;
-  else if (action === 'end' && r && t >= r.a + .1 && t <= high) r.b = t;
+  if (action === 'start' && r && t >= low && t <= r.b - .1) Object.assign(r, { a: t, aSet: true });
+  else if (action === 'end' && r && t >= r.a + .1 && t <= high) Object.assign(r, { b: t, bSet: true });
   else if (action === 'split' && r && t >= r.a + .1 && t <= r.b - .1) {
-    rallies.splice(chosen, 1, { ...r, b: t }, { ...r, a: t });
+    rallies.splice(chosen, 1, { ...r, b: t, bSet: true }, { ...r, a: t, aSet: true });
     chosen++;
-  } else if (action === 'merge' && r && next) rallies.splice(chosen, 2, { a: r.a, b: next.b, keep: true });
+  } else if (action === 'merge' && r && next) rallies.splice(chosen, 2, { a: r.a, b: next.b, aSet: r.aSet, bSet: next.bSet, keep: true });
   else if (action === 'add' && t + .1 <= info.duration && rallies.every(o => t >= o.b || t + .1 <= o.a)) {
     chosen = rallies.filter(o => o.b <= t).length;
-    rallies.splice(chosen, 0, { a: t, b: Math.min(t + 5, rallies[chosen]?.a ?? info.duration), keep: true });
+    rallies.splice(chosen, 0, { a: t, b: Math.min(t + 5, rallies[chosen]?.a ?? info.duration), aSet: true, keep: true });
   } else return say('Not possible at this position. Rallies stay in order and cannot overlap.');
   history.push(before);
   changed();
@@ -365,6 +468,7 @@ $('save').onclick = async () => {
   };
   try {
     await run('Creating clips', async () => {
+      await opened;
       await ask('clear');
       for (const [n, r] of jobs.entries()) {
         $('busy-text').textContent = tr('Creating clip {0} of {1}', n + 1, jobs.length);
@@ -413,6 +517,11 @@ function offer() {
 }
 function listFiles(files) {
   $('single').hidden = !files.length;
+  $('share').hidden = !files.length || refused || !report || plain() === untouched;
+  if (!$('share').hidden) {
+    number16 = [...crypto.getRandomValues(new Uint8Array(16))].map(v => v.toString(16).padStart(2, '0')).join('');
+    showShared();  // The same contents that are shared.
+  }
   $('files').querySelectorAll('a').forEach(link => URL.revokeObjectURL(link.href));
   $('files').replaceChildren(...files.map(file => {
     const link = document.createElement('a');
@@ -431,6 +540,38 @@ async function shareNext() {
     else if (error.name !== 'AbortError') say(tr('Sharing failed: {0}', error.message));
   }
 }
+
+// ---- Corrections for the developer, only if the user passes them on ----
+let refused = false, number16 = '';
+// This list decides what is shared. No names, no pictures, no sound.
+function shared() {
+  const number = v => Math.round(v * 100) / 100;
+  return JSON.stringify({ format: 1, id: number16,
+    consent: 1, app: VERSION, platform: 'web', duration: number(info.duration), court: report.court,
+    motion: report.motion.map(number), hits: report.hits.map(number),
+    detected: report.rallies.map(([a, b, sure]) => [number(a), number(b), !!sure]), first: report.first,
+    final: rallies.map(r => ({ start: number(r.a), end: number(r.b), selected: !!r.keep, start_set: !!r.aSet, end_set: !!r.bSet })),
+    complete: $('share-whole').checked });
+}
+const showShared = $('share-details').ontoggle = $('share-whole').onchange = () => {
+  $('share-text').textContent = $('share-details').open ? shared().replace(/,"/g, ',\n"') : '';
+};
+$('share-no').onclick = () => { refused = true; $('share').hidden = true; };
+$('share-go').onclick = async () => {
+  const file = new File([shared()], `rally-report-${Date.now() % 1e8}.txt`, { type: 'text/plain' });
+  if (canShare([file])) {
+    try { await navigator.share({ files: [file] }); } catch (error) {
+      if (error.name !== 'AbortError') say(tr('Sharing failed: {0}', error.message));
+      return;
+    }
+  } else {
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  }
+  refused = true;
+  $('share').hidden = true;
+};
 
 $('again').onclick = () => { say(); video.pause(); toCourt(); };
 ask('clear').catch(() => {});  // Clips of an earlier visit would only take up space.

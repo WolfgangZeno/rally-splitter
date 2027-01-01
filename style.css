@@ -39,4 +39,5 @@ li button{flex:1;display:flex;justify-content:space-between;border:0;background:
 li.on button{color:var(--accent)}
 .tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 #files a{display:block;padding:11px 0;color:var(--accent)}
+#share{margin:20px 0;padding:2px 14px 14px;border:1px solid var(--line);border-radius:12px}#share-text{max-height:40vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;user-select:text}
 #message{color:var(--bad);font-weight:600}

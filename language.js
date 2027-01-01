@@ -25,6 +25,22 @@ const CHINESE = {
   'This phone may lock itself while the app works. For long videos set Settings > Display & Brightness > Auto-Lock to Never.':
     '处理过程中手机可能会自动锁屏。处理长视频时，请在“设置 > 显示与亮度 > 自动锁定”中选择“永不”。',
   'Cancel': '取消',
+  'After you choose a video, iOS first copies it. A large video takes several minutes and shows nothing meanwhile. Keep this page open.':
+    '选择视频后，iOS 会先拷贝它。大视频需要几分钟，期间不会有任何显示。请保持此页面打开。',
+  '{0} of {1} min checked.': '已分析 {0} 分钟，共 {1} 分钟。',
+  'The video decoder stopped. Try again, or restart the phone.': '视频解码器已停止。请重试，或重新启动手机。',
+  'These are the rallies from last time. Tap "Change court or video" to search again.': '这是上次找到的回合。要重新查找，请点“更换场地或视频”。',
+  'Share your corrections?': '愿意分享你的修正吗？',
+  'You corrected the rallies. The developer can use this to find rallies better. It is voluntary and used only to improve the app.':
+    '你修正了回合，开发者可以用这些信息改进识别。完全自愿，只用于改进本应用。',
+  'Shared: how much moved on the court (5 numbers per second), the times of racket hits, the length of the video, whether a court was marked, the rallies found, your corrections, your answer below, the version of the app and a random number.':
+    '会分享：场上运动量（每秒 5 个数值）、击球声的时间、视频时长、是否标出了场地、识别出的回合、你的修正、你在下面的回答、应用版本和一个随机编号。',
+  'Not shared: the video, pictures, sound, names of files or clips, or anything about you. The next window creates a small file. Send it to the person who gave you this app, for example by WeChat or mail.':
+    '不会分享：视频、画面、声音、文件名、片段名称，以及任何关于你的信息。下一个窗口会生成一个小文件，请把它发给向你推荐本应用的人，例如用微信或邮件。',
+  'I checked the whole video: every rally is ticked, and nothing else.': '我检查了整个视频：所有回合都已勾选，其他片段都没有勾选。',
+  'Show what is shared': '查看分享内容',
+  'Share the file': '分享文件',
+  'No, thanks': '不用了',
   'Tap a rally to play it. Move the video to the right moment to correct a serve or an ending.': '点一个回合即可播放。要修正发球或结束时间，请先把视频移到正确的位置。',
   'Set serve here': '设为发球',
   'Set end here': '设为结束',

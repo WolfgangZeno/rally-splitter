@@ -26,12 +26,14 @@ const jobs = {
   },
 
   // Mean brightness change of 256 x 144 samples, five times per second, as FFmpeg's signalstats.
-  async motion({ court }) {
+  // from: number of values that are already known, if the work continues after an interruption.
+  async motion({ court, from = 0 }) {
     const area = court && courtMask(court.map(toCoded), W, H);
     const [bx, by, bw, bh] = area ? area.box : [0, 0, 1, 1];
     const share = area ? area.share : 1, mask = area?.mask;
-    const motion = [], began = performance.now();
+    let motion = [], told = performance.now();
     let held = null, slot = 0, previous = null;
+    const again = Math.max(0, from - 1);  // The slot before is measured again, because changes need two pictures.
     const measure = async () => {
       const luma = await sample(held, bx, by, bw, bh);
       let sum = 0;
@@ -39,25 +41,36 @@ const jobs = {
       previous = luma;
       return sum / luma.length / share;
     };
+    let sent = 0;
+    const values = () => {  // New values since the last call, without the one that was measured again.
+      const part = from && !sent ? motion.slice(1) : motion;
+      sent += motion.length;
+      motion = [];
+      return part;
+    };
     try {
-      for await (const next of new VideoSampleSink(video).samples()) {
+      for await (const next of new VideoSampleSink(video).samples(from ? Math.max(0, (again - .5) / FPS) : undefined)) {
         if (stopped) { next.close(); check(); }
         // A trimmed video still holds the frames before its start. Players and FFmpeg skip them.
         if (next.timestamp < -.001) { next.close(); continue; }
         const target = Math.floor(next.timestamp * FPS + .5);
+        if (from && target < again) { next.close(); continue; }
         if (held) {
           // The last frame before the middle of a slot represents that slot.
           for (let first = true; slot < target; slot++, first = false) motion.push(first ? await measure() : 0);
           held.close();
-        } else slot = target;
+        } else slot = from ? again : target;
         held = next;
-        if (motion.length % 5 === 0) postMessage({ progress: next.timestamp / duration,
-          speed: next.timestamp / ((performance.now() - began) / 1000) });
+        const now = performance.now();
+        if (now - told > 250) {  // The page keeps the values, so an interruption does not lose them.
+          told = now;
+          postMessage({ progress: next.timestamp / duration, part: values() });
+        }
       }
       if (held) motion.push(await measure());
     } finally { held?.close(); }
-    if (!motion.length) throw new Error('No readable video frames.');
-    return motion;
+    if (!motion.length && !from && !sent) throw new Error('No readable video frames.');
+    return values();
   },
 
   // AAC packets as an ADTS stream, which every Safari version can decode on the page.
